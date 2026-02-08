@@ -3,8 +3,11 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
 import { Euler, Quaternion, Vector2, Vector3 } from "three";
+import { useGameContext } from "./context";
 import type { PlayerLevel } from "./hooks";
-import { damagePlayer, type PlayerStats } from "./states";
+import { damagePlayer, healPlayer, type PlayerStats } from "./states";
+import { DISTANCE_CAN_CUT_TREE } from "./states/common";
+import { WEAPONS } from "./states/weapon";
 import {
 	Clouds,
 	DamageText,
@@ -13,8 +16,11 @@ import {
 	type DogData,
 	FirstPersonHand,
 	GroundDecoration,
+	HeartItem,
+	type TreeData,
 	Villager,
 	type VillagerData,
+	WoodItem,
 } from "./textures";
 
 interface GameSceneProps {
@@ -32,13 +38,14 @@ interface GameSceneProps {
 		useSprint: () => boolean;
 		useJump: () => boolean;
 		useAttack: () => boolean;
-		updateStamina: () => void;
+		updateStamina: (isMoving?: boolean) => void;
 		isExhausted: boolean;
 	};
 	stats: PlayerStats;
 	setStats: (stats: PlayerStats | ((prev: PlayerStats) => PlayerStats)) => void;
 	playerLevel: PlayerLevel;
 	addXP: (amount: number) => void;
+	isPaused: boolean;
 }
 
 const GROUND_Y = 0;
@@ -53,8 +60,11 @@ export default function GameScene({
 	setStats,
 	playerLevel,
 	addXP,
+	isPaused,
 }: GameSceneProps) {
 	const { camera, raycaster, scene } = useThree();
+	const { isInventoryOpen, equippedWeapon, inventorySlots, setInventorySlots } =
+		useGameContext();
 	const playerRef = useRef({
 		pos: new Vector3(0, 1.6, 0),
 		vel: new Vector3(0, 0, 0),
@@ -79,10 +89,21 @@ export default function GameScene({
 	const [treePositions, setTreePositions] = useState<
 		Array<{ x: number; z: number; radius: number }>
 	>([]);
+	const [trees, setTrees] = useState<TreeData[]>([]);
 	const [damageTexts, setDamageTexts] = useState<DamageTextData[]>([]);
+	const [droppedWoods, setDroppedWoods] = useState<
+		Array<{ id: string; position: Vector3 }>
+	>([]);
+	const [droppedHearts, setDroppedHearts] = useState<
+		Array<{ id: string; position: Vector3 }>
+	>([]);
+	const [targetedTreeId, setTargetedTreeId] = useState<string | null>(null);
 
 	useEffect(() => {
 		const handleKeyDown = (e: KeyboardEvent) => {
+			// Ignore game inputs when inventory is open or game is paused
+			if (isInventoryOpen || isPaused) return;
+
 			keysPressed.current[e.key.toLowerCase()] = true;
 
 			// Spawn villager or dog mob on G key press
@@ -119,10 +140,16 @@ export default function GameScene({
 		};
 
 		const handleKeyUp = (e: KeyboardEvent) => {
+			// Ignore game inputs when inventory is open or game is paused
+			if (isInventoryOpen || isPaused) return;
+
 			keysPressed.current[e.key.toLowerCase()] = false;
 		};
 
 		const handleMouseMove = (e: MouseEvent) => {
+			// Ignore mouse movement when inventory is open or game is paused
+			if (isInventoryOpen || isPaused) return;
+
 			if (document.pointerLockElement === document.documentElement) {
 				const sensitivity = 0.003;
 				eulerRef.current.y -= e.movementX * sensitivity;
@@ -135,26 +162,147 @@ export default function GameScene({
 		};
 
 		const handleClick = () => {
+			// Ignore clicks when inventory is open
+			if (isInventoryOpen) return;
+
 			if (!document.pointerLockElement) {
 				document.documentElement.requestPointerLock();
-			} else {
-				// Perform attack when pointer is locked
+			} else if (!isPaused) {
+				// Perform attack when pointer is locked and game is not paused
 				handleAttack();
 			}
 		};
 
 		const handleAttack = () => {
+			console.log(
+				"[ATTACK] Attack triggered, equipped weapon:",
+				equippedWeapon,
+			);
+
 			// Check stamina first
 			const attackAction = stamina.useAttack;
 			const canAttack = attackAction();
 
 			if (!canAttack) {
+				console.log("[ATTACK] Not enough stamina to attack");
 				// Not enough stamina to attack
 				return;
 			}
 
-			// Raycast from center of screen to detect enemy
+			// Raycast from center of screen to detect enemy or tree
 			raycaster.setFromCamera(new Vector2(0, 0), camera);
+
+			// Check for trees first (if using Axe)
+			if (equippedWeapon === "axe") {
+				console.log("[TREE] Checking for trees with axe...");
+				const allTreeObjects: any[] = [];
+				scene.traverse((obj: any) => {
+					if (obj.userData?.treeId) {
+						allTreeObjects.push(obj);
+					}
+				});
+
+				console.log(
+					"[TREE] Found",
+					allTreeObjects.length,
+					"tree objects in scene",
+				);
+
+				if (allTreeObjects.length > 0) {
+					const treeIntersects = raycaster.intersectObjects(
+						allTreeObjects,
+						true,
+					);
+
+					console.log(
+						"[TREE] Raycast hit",
+						treeIntersects.length,
+						"tree objects",
+					);
+
+					if (treeIntersects.length > 0) {
+						const distance = treeIntersects[0].distance;
+						console.log("[TREE] Closest tree at distance:", distance);
+						if (distance < DISTANCE_CAN_CUT_TREE) {
+							// Find which tree was hit
+							let hitObject = treeIntersects[0].object;
+							while (hitObject.parent && !hitObject.userData?.treeId) {
+								hitObject = hitObject.parent as any;
+							}
+
+							const treeId = hitObject.userData?.treeId;
+							if (treeId) {
+								console.log("[TREE] Hit tree with ID:", treeId);
+								// Calculate damage with equipped weapon and level bonus
+								const weaponConfig = WEAPONS[equippedWeapon];
+								const baseDamage = weaponConfig.damage;
+								const totalDamage =
+									baseDamage + playerLevel.bonusStats.damageBonus;
+								console.log("[TREE] Dealing", totalDamage, "damage to tree");
+
+								// Damage the tree
+								setTrees((prev) => {
+									const updatedTrees = prev.map((tree) => {
+										if (tree.id === treeId) {
+											const newHealth = Math.max(0, tree.health - totalDamage);
+
+											// Spawn damage text
+											setDamageTexts((texts) => [
+												...texts,
+												{
+													id: `damage-${Date.now()}-${Math.random()}`,
+													damage: totalDamage,
+													position: new Vector3(tree.x, 2, tree.z),
+													createdAt: Date.now(),
+												},
+											]);
+
+											// If tree is destroyed, drop wood
+											if (tree.health > 0 && newHealth === 0) {
+												// Tree destroyed - drop 8-12 woods
+												const woodCount = 8 + Math.floor(Math.random() * 5);
+												const newWoods: Array<{
+													id: string;
+													position: Vector3;
+												}> = [];
+
+												for (let i = 0; i < woodCount; i++) {
+													// Random position around the tree (higher than grass)
+													const angle = Math.random() * Math.PI * 2;
+													const distance = 1 + Math.random() * 2;
+													const woodPos = new Vector3(
+														tree.x + Math.cos(angle) * distance,
+														0.5, // Higher than grass (grass is at y=0)
+														tree.z + Math.sin(angle) * distance,
+													);
+													newWoods.push({
+														id: `wood-${Date.now()}-${i}-${Math.random()}`,
+														position: woodPos,
+													});
+												}
+
+												setDroppedWoods((prev) => [...prev, ...newWoods]);
+											}
+
+											return {
+												...tree,
+												health: newHealth,
+												lastDamageTime: Date.now(),
+											};
+										}
+										return tree;
+									});
+									// Remove destroyed trees
+									return updatedTrees.filter((tree) => tree.health > 0);
+								});
+
+								// Don't check for enemies if we hit a tree
+								return;
+							}
+						}
+					}
+				}
+			}
 
 			// Check for spawned enemies
 			const allEnemyObjects: any[] = [];
@@ -178,8 +326,9 @@ export default function GameScene({
 
 						const enemyId = hitObject.userData?.spawnedEnemyId;
 						if (enemyId) {
-							// Calculate damage with level bonus
-							const baseDamage = 10;
+							// Calculate damage with equipped weapon and level bonus
+							const weaponConfig = WEAPONS[equippedWeapon];
+							const baseDamage = weaponConfig.damage;
 							const totalDamage =
 								baseDamage + playerLevel.bonusStats.damageBonus;
 
@@ -212,6 +361,19 @@ export default function GameScene({
 										// Award XP if enemy died
 										if (e.health > 0 && newHealth === 0) {
 											addXP(25); // 25 XP per kill
+
+											// 20% chance to drop a heart
+											if (Math.random() < 0.2) {
+												const heartPos = e.position.clone();
+												heartPos.y = 0.5; // Same height as wood items
+												setDroppedHearts((prev) => [
+													...prev,
+													{
+														id: `heart-${Date.now()}-${Math.random()}`,
+														position: heartPos,
+													},
+												]);
+											}
 										}
 
 										return { ...e, health: newHealth, position: newPosition };
@@ -245,6 +407,9 @@ export default function GameScene({
 		stamina,
 		playerLevel.bonusStats.damageBonus,
 		addXP,
+		isInventoryOpen,
+		equippedWeapon,
+		isPaused,
 	]);
 
 	// Auto-spawn mobs every 5 seconds
@@ -300,8 +465,54 @@ export default function GameScene({
 	}, [setPlayerStats]);
 
 	useFrame(() => {
-		// Update stamina regeneration
-		stamina.updateStamina();
+		// Pause game when inventory is open or game is paused
+		if (isInventoryOpen || isPaused) return;
+
+		// Check if player is moving (any movement key pressed)
+		const isMoving =
+			keysPressed.current.w ||
+			keysPressed.current.a ||
+			keysPressed.current.s ||
+			keysPressed.current.d;
+
+		// Update stamina regeneration with movement state
+		stamina.updateStamina(isMoving);
+
+		// Check for targeted tree when axe is equipped
+		if (equippedWeapon === "axe") {
+			raycaster.setFromCamera(new Vector2(0, 0), camera);
+			const allTreeObjects: any[] = [];
+			scene.traverse((obj: any) => {
+				if (obj.userData?.treeId) {
+					allTreeObjects.push(obj);
+				}
+			});
+
+			if (allTreeObjects.length > 0) {
+				const treeIntersects = raycaster.intersectObjects(allTreeObjects, true);
+
+				if (treeIntersects.length > 0 && treeIntersects[0].distance < 3.5) {
+					// Find which tree was hit
+					let hitObject = treeIntersects[0].object;
+					while (hitObject.parent && !hitObject.userData?.treeId) {
+						hitObject = hitObject.parent as any;
+					}
+
+					const treeId = hitObject.userData?.treeId;
+					if (treeId) {
+						setTargetedTreeId(treeId);
+					} else {
+						setTargetedTreeId(null);
+					}
+				} else {
+					setTargetedTreeId(null);
+				}
+			} else {
+				setTargetedTreeId(null);
+			}
+		} else {
+			setTargetedTreeId(null);
+		}
 
 		const BASE_MOVE_SPEED = 0.25; // Default move speed = 5
 		const SPRINT_MULTIPLIER = 2.0; // Sprint speed = 2x move speed
@@ -467,6 +678,95 @@ export default function GameScene({
 			}
 		}
 
+		// Check for wood item collection
+		const WOOD_COLLECT_RADIUS = 1.0;
+		setDroppedWoods((prev) => {
+			const woodsToCollect: string[] = [];
+
+			prev.forEach((wood) => {
+				const dx = newPos.x - wood.position.x;
+				const dz = newPos.z - wood.position.z;
+				const distance = Math.sqrt(dx * dx + dz * dz);
+
+				if (distance < WOOD_COLLECT_RADIUS) {
+					woodsToCollect.push(wood.id);
+				}
+			});
+
+			// Add wood items to inventory
+			if (woodsToCollect.length > 0) {
+				// Find first empty slot or wood slot to stack
+				const newSlots = [...inventorySlots];
+				let woodsRemaining = woodsToCollect.length;
+
+				// Try to stack with existing wood items first
+				for (let i = 0; i < newSlots.length && woodsRemaining > 0; i++) {
+					const currentItem = newSlots[i].item;
+					if (currentItem?.type === "wood") {
+						newSlots[i] = {
+							...newSlots[i],
+							item: {
+								...currentItem,
+								quantity: currentItem.quantity + woodsRemaining,
+							},
+						};
+						woodsRemaining = 0;
+						break;
+					}
+				}
+
+				// If still have woods, add to first empty slot
+				if (woodsRemaining > 0) {
+					for (let i = 0; i < newSlots.length && woodsRemaining > 0; i++) {
+						if (!newSlots[i].item) {
+							newSlots[i] = {
+								...newSlots[i],
+								item: {
+									id: `wood-${Date.now()}`,
+									type: "wood",
+									name: "Wood",
+									icon: "🪵",
+									quantity: woodsRemaining,
+								},
+							};
+							woodsRemaining = 0;
+							break;
+						}
+					}
+				}
+
+				setInventorySlots(newSlots);
+			}
+
+			// Remove collected woods
+			return prev.filter((wood) => !woodsToCollect.includes(wood.id));
+		});
+
+		// Check for heart item collection
+		const HEART_COLLECT_RADIUS = 1.0;
+		setDroppedHearts((prev) => {
+			const heartsToCollect: string[] = [];
+
+			prev.forEach((heart) => {
+				const dx = newPos.x - heart.position.x;
+				const dz = newPos.z - heart.position.z;
+				const distance = Math.sqrt(dx * dx + dz * dz);
+
+				if (distance < HEART_COLLECT_RADIUS) {
+					heartsToCollect.push(heart.id);
+				}
+			});
+
+			// Heal player for each heart collected (20 HP per heart)
+			if (heartsToCollect.length > 0) {
+				const totalHealing = heartsToCollect.length * 20;
+				setStats((prevStats: PlayerStats) => healPlayer(prevStats, totalHealing));
+			}
+
+			// Remove collected hearts
+			return prev.filter((heart) => !heartsToCollect.includes(heart.id));
+		});
+
 		// Apply position (with or without tree collision adjustment)
 		playerRef.current.pos.copy(newPos);
 
@@ -577,10 +877,17 @@ export default function GameScene({
 			<Clouds />
 
 			{/* Ground decorations (grass and flowers) */}
-			<GroundDecoration onTreePositionsUpdate={setTreePositions} />
+			<GroundDecoration
+				onTreePositionsUpdate={setTreePositions}
+				trees={trees}
+				onTreesUpdate={setTrees}
+				targetedTreeId={targetedTreeId}
+				equippedWeapon={equippedWeapon}
+				playerPos={_playerPos}
+			/>
 
 			{/* First-person hand and sword */}
-			<FirstPersonHand />
+			<FirstPersonHand canAttack={stamina.canAttack} />
 
 			{/* Spawned mobs (villagers and dogs) - Minecraft-style mobs! */}
 			{spawnedEnemies.map((enemy) => {
@@ -614,6 +921,16 @@ export default function GameScene({
 						setDamageTexts((prev) => prev.filter((dt) => dt.id !== id));
 					}}
 				/>
+			))}
+
+			{/* Dropped wood items */}
+			{droppedWoods.map((wood) => (
+				<WoodItem key={wood.id} id={wood.id} position={wood.position} />
+			))}
+
+			{/* Dropped heart items */}
+			{droppedHearts.map((heart) => (
+				<HeartItem key={heart.id} id={heart.id} position={heart.position} />
 			))}
 		</>
 	);

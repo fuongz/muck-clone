@@ -19,4 +19,10 @@ export const WEAPONS: Record<WeaponType, WeaponConfig> = {
 		damage: 12,
 		attackSpeed: 0.6,
 	},
+	empty: {
+		name: "Empty Hand",
+		type: "empty",
+		damage: 1,
+		attackSpeed: 1.0,
+	},
 };

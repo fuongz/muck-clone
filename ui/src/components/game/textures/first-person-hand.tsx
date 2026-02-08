@@ -6,7 +6,11 @@ import { type Group, Vector3 } from "three";
 import { useGameContext } from "../context";
 import { AxeModel, PickaxeModel, SwordModel } from "./weapons";
 
-export function FirstPersonHand() {
+interface FirstPersonHandProps {
+	canAttack?: () => boolean;
+}
+
+export function FirstPersonHand({ canAttack }: FirstPersonHandProps) {
 	const { camera } = useThree();
 	const { equippedWeapon } = useGameContext();
 	const handGroupRef = useRef<Group>(null);
@@ -17,6 +21,12 @@ export function FirstPersonHand() {
 	useEffect(() => {
 		const handleMouseDown = (e: MouseEvent) => {
 			if (document.pointerLockElement && e.button === 0) {
+				// Check stamina before triggering attack animation
+				if (canAttack && !canAttack()) {
+					console.log("[ANIMATION] Not enough stamina for attack animation");
+					return;
+				}
+
 				// Trigger attack animation
 				isAttackingRef.current = true;
 				attackAnimRef.current = 0;
@@ -27,7 +37,7 @@ export function FirstPersonHand() {
 		return () => {
 			window.removeEventListener("mousedown", handleMouseDown);
 		};
-	}, []);
+	}, [canAttack]);
 
 	useFrame(() => {
 		if (!handGroupRef.current) return;
@@ -76,16 +86,21 @@ export function FirstPersonHand() {
 
 	return (
 		<group ref={handGroupRef}>
-			{/* Hand (simple box) */}
-			<mesh position={[0, 0, 0]}>
-				<boxGeometry args={[0.15, 0.3, 0.15]} />
-				<meshStandardMaterial color="#f4a460" /> {/* Sandy skin tone */}
-			</mesh>
+			{/* Only show hand and weapon if not empty */}
+			{equippedWeapon !== "empty" && (
+				<>
+					{/* Hand (simple box) */}
+					<mesh position={[0, 0, 0]}>
+						<boxGeometry args={[0.15, 0.3, 0.15]} />
+						<meshStandardMaterial color="#f4a460" /> {/* Sandy skin tone */}
+					</mesh>
 
-			{/* Weapon - switches based on equipped weapon */}
-			{equippedWeapon === "sword" && <SwordModel />}
-			{equippedWeapon === "pickaxe" && <PickaxeModel />}
-			{equippedWeapon === "axe" && <AxeModel />}
+					{/* Weapon - switches based on equipped weapon */}
+					{equippedWeapon === "sword" && <SwordModel />}
+					{equippedWeapon === "pickaxe" && <PickaxeModel />}
+					{equippedWeapon === "axe" && <AxeModel />}
+				</>
+			)}
 		</group>
 	);
 }

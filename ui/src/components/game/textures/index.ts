@@ -2,6 +2,8 @@ export * from "./clouds";
 export * from "./damage-text";
 export * from "./first-person-hand";
 export * from "./ground-decoration";
+export * from "./heart-item";
 export * from "./mob-common";
 export * from "./mobs";
 export * from "./weapons";
+export * from "./wood-item";

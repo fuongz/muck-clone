@@ -2,7 +2,7 @@
 
 import type React from "react";
 import { createContext, useContext, useState } from "react";
-import type { WeaponType } from "@/types";
+import type { InventorySlot, WeaponType } from "@/types";
 
 interface GameContextType {
 	inventory: Record<string, number>;
@@ -15,9 +15,55 @@ interface GameContextType {
 	) => void;
 	equippedWeapon: WeaponType;
 	setEquippedWeapon: (weapon: WeaponType) => void;
+	inventorySlots: InventorySlot[];
+	setInventorySlots: (slots: InventorySlot[]) => void;
+	isInventoryOpen: boolean;
+	setIsInventoryOpen: (isOpen: boolean) => void;
+	moveItem: (fromIndex: number, toIndex: number) => void;
+	equippedSlotIndex: number;
+	setEquippedSlotIndex: (index: number) => void;
 }
 
 const GameContext = createContext<GameContextType | undefined>(undefined);
+
+// Default inventory slots with starter items
+const DEFAULT_INVENTORY_SLOTS: InventorySlot[] = [
+	{
+		index: 0,
+		item: {
+			id: "sword-1",
+			type: "sword",
+			name: "Sword",
+			icon: "⚔️",
+			quantity: 1,
+		},
+	},
+	{
+		index: 1,
+		item: {
+			id: "pickaxe-1",
+			type: "pickaxe",
+			name: "Pick Axe",
+			icon: "⛏️",
+			quantity: 1,
+		},
+	},
+	{
+		index: 2,
+		item: {
+			id: "axe-1",
+			type: "axe",
+			name: "Axe",
+			icon: "🪓",
+			quantity: 1,
+		},
+	},
+	// Fill remaining 97 slots (total 100 for 10x10 grid)
+	...Array.from({ length: 97 }, (_, i) => ({
+		index: i + 3,
+		item: null,
+	})),
+];
 
 export function GameContextProvider({
 	children,
@@ -33,7 +79,19 @@ export function GameContextProvider({
 		wooden_axe: 0,
 	});
 
-	const [equippedWeapon, setEquippedWeapon] = useState<WeaponType>("sword");
+	const [inventorySlots, setInventorySlots] = useState<InventorySlot[]>(
+		DEFAULT_INVENTORY_SLOTS,
+	);
+	const [isInventoryOpen, setIsInventoryOpen] = useState(false);
+	const [equippedSlotIndex, setEquippedSlotIndex] = useState(0); // First hotbar slot
+
+	// Initialize equipped weapon based on first slot
+	const firstSlotItem = DEFAULT_INVENTORY_SLOTS[0]?.item;
+	const initialWeapon: WeaponType =
+		firstSlotItem && (firstSlotItem.type === "sword" || firstSlotItem.type === "pickaxe" || firstSlotItem.type === "axe")
+			? firstSlotItem.type
+			: "empty";
+	const [equippedWeapon, setEquippedWeapon] = useState<WeaponType>(initialWeapon);
 
 	const addItem = (item: string, amount: number) => {
 		setInventory((prev) => ({
@@ -70,6 +128,22 @@ export function GameContextProvider({
 		});
 	};
 
+	const moveItem = (fromIndex: number, toIndex: number) => {
+		if (fromIndex === toIndex) return;
+
+		setInventorySlots((prevSlots) => {
+			const newSlots = [...prevSlots];
+			const fromItem = newSlots[fromIndex].item;
+			const toItem = newSlots[toIndex].item;
+
+			// Swap items
+			newSlots[fromIndex] = { ...newSlots[fromIndex], item: toItem };
+			newSlots[toIndex] = { ...newSlots[toIndex], item: fromItem };
+
+			return newSlots;
+		});
+	};
+
 	return (
 		<GameContext.Provider
 			value={{
@@ -80,6 +154,13 @@ export function GameContextProvider({
 				craft,
 				equippedWeapon,
 				setEquippedWeapon,
+				inventorySlots,
+				setInventorySlots,
+				isInventoryOpen,
+				setIsInventoryOpen,
+				moveItem,
+				equippedSlotIndex,
+				setEquippedSlotIndex,
 			}}
 		>
 			{children}

@@ -1,4 +1,4 @@
-export type WeaponType = "sword" | "pickaxe" | "axe";
+export type WeaponType = "sword" | "pickaxe" | "axe" | "empty";
 
 export interface WeaponConfig {
 	name: string;

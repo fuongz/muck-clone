@@ -92,9 +92,6 @@ export function regenerateStamina(
 	stats: PlayerStats,
 	amount: number = 0.5,
 ): PlayerStats {
-	// Don't regenerate if exhausted (stamina at 0) - add 1 second cooldown
-	if (stats.stamina <= 0) return stats;
-
 	return {
 		...stats,
 		stamina: Math.min(stats.maxStamina, stats.stamina + amount),

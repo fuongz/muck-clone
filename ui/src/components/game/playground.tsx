@@ -2,10 +2,12 @@
 
 import { Canvas } from "@react-three/fiber";
 import { useEffect, useState } from "react";
+import { useGameContext } from "./context";
 import { HealthEffects } from "./effects";
 import { useLevelSystem, useStamina } from "./hooks";
 import {
 	EquipmentHUD,
+	InventoryHUD,
 	LevelDisplay,
 	LevelUpNotification,
 	PlayerStatsHUD,
@@ -26,6 +28,10 @@ export default function Game() {
 	});
 	const [stats, setStats] = useState(initialPlayerStats);
 	const [isGameOver, setIsGameOver] = useState(false);
+	const [isPaused, setIsPaused] = useState(true); // Start paused until user clicks to play
+
+	// Get inventory state from context
+	const { isInventoryOpen } = useGameContext();
 
 	// Initialize stamina system
 	const stamina = useStamina({ stats, setStats });
@@ -39,6 +45,24 @@ export default function Game() {
 			setIsGameOver(true);
 		}
 	}, [stats.health, isGameOver]);
+
+	// Listen for pointer lock changes (ESC key pauses the game)
+	useEffect(() => {
+		const handlePointerLockChange = () => {
+			// Game is paused when pointer lock is not active and inventory is closed
+			if (!document.pointerLockElement && !isInventoryOpen && !isGameOver) {
+				setIsPaused(true);
+			} else if (document.pointerLockElement) {
+				setIsPaused(false);
+			}
+		};
+
+		document.addEventListener("pointerlockchange", handlePointerLockChange);
+
+		return () => {
+			document.removeEventListener("pointerlockchange", handlePointerLockChange);
+		};
+	}, [isInventoryOpen, isGameOver]);
 
 	// Restart game function
 	const handleRestart = () => {
@@ -57,7 +81,7 @@ export default function Game() {
 	return (
 		<div
 			className="w-full h-screen relative"
-			style={{ cursor: isGameOver ? "auto" : "none" }}
+			style={{ cursor: isGameOver || isInventoryOpen || isPaused ? "auto" : "none" }}
 		>
 			{!isGameOver && (
 				<Canvas
@@ -83,6 +107,7 @@ export default function Game() {
 						setStats={setStats}
 						playerLevel={playerLevel}
 						addXP={addXP}
+						isPaused={isPaused}
 					/>
 				</Canvas>
 			)}
@@ -96,6 +121,7 @@ export default function Game() {
 					<SimpleHUD playerPos={playerPos} playerStats={playerStats} />
 					<EquipmentHUD />
 					<LevelDisplay playerLevel={playerLevel} />
+					<InventoryHUD />
 
 					{/* Level up notifications */}
 					{levelUpQueue.length > 0 && (
@@ -105,6 +131,19 @@ export default function Game() {
 						/>
 					)}
 				</>
+			)}
+
+			{/* Pause overlay */}
+			{!isGameOver && isPaused && (
+				<div className="absolute inset-0 flex items-center justify-center bg-black/50 backdrop-blur-sm z-50">
+					<div className="bg-gray-900/90 border-2 border-gray-700 rounded-lg p-8 text-center">
+						<h2 className="text-4xl font-bold text-white mb-4">Game Paused</h2>
+						<p className="text-gray-300 text-lg mb-2">
+							Click anywhere to resume playing
+						</p>
+						<p className="text-gray-400 text-sm">Press ESC to pause</p>
+					</div>
+				</div>
 			)}
 
 			{/* Game over dialog */}

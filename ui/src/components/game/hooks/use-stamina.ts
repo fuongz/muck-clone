@@ -23,6 +23,7 @@ interface UseStaminaProps {
  */
 export function useStamina({ stats, setStats }: UseStaminaProps) {
 	const lastActionTimeRef = useRef(0);
+	const lastMovementTimeRef = useRef(0);
 	const isExhaustedRef = useRef(false);
 
 	// Check if player can perform actions
@@ -93,31 +94,44 @@ export function useStamina({ stats, setStats }: UseStaminaProps) {
 	}, [canBlock, setStats]);
 
 	// Call this in your game loop (useFrame) to regenerate stamina
-	const updateStamina = useCallback(() => {
-		const now = Date.now();
-		const timeSinceAction = now - lastActionTimeRef.current;
+	// Pass isMoving=true when player is moving (W/A/S/D pressed)
+	const updateStamina = useCallback(
+		(isMoving: boolean = false) => {
+			const now = Date.now();
+			const timeSinceAction = now - lastActionTimeRef.current;
 
-		// If stamina is at 0, mark as exhausted and require 2 seconds before regeneration starts
-		if (stats.stamina <= 0) {
-			isExhaustedRef.current = true;
-			return;
-		}
+			// Update last movement time if player is currently moving
+			if (isMoving) {
+				lastMovementTimeRef.current = now;
+			}
 
-		// If exhausted, wait 2 seconds before regeneration starts
-		if (isExhaustedRef.current && timeSinceAction < 2000) {
-			return;
-		}
+			const timeSinceMovement = now - lastMovementTimeRef.current;
 
-		// Clear exhausted state
-		if (isExhaustedRef.current && timeSinceAction >= 2000) {
-			isExhaustedRef.current = false;
-		}
+			// If stamina is at 0, mark as exhausted and update the last action time
+			if (stats.stamina <= 0 && !isExhaustedRef.current) {
+				isExhaustedRef.current = true;
+				lastActionTimeRef.current = now; // Record when we became exhausted
+			}
 
-		// Regenerate stamina if no action for 500ms (passive regen delay)
-		if (timeSinceAction > 500) {
-			setStats((prev) => regenerateStamina(prev, 0.5));
-		}
-	}, [stats.stamina, setStats]);
+			// If exhausted, wait 2 seconds before regeneration starts
+			if (isExhaustedRef.current && timeSinceAction < 2000) {
+				return;
+			}
+
+			// Clear exhausted state
+			if (isExhaustedRef.current && timeSinceAction >= 2000) {
+				isExhaustedRef.current = false;
+			}
+
+			// Regenerate stamina only if:
+			// 1. No action for 500ms (passive regen delay)
+			// 2. Player has been standing still for more than 1 second
+			if (timeSinceAction > 500 && timeSinceMovement > 1000) {
+				setStats((prev) => regenerateStamina(prev, 0.5));
+			}
+		},
+		[stats.stamina, setStats],
+	);
 
 	return {
 		// Check functions

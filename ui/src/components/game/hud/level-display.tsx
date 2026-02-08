@@ -11,7 +11,7 @@ export function LevelDisplay({ playerLevel }: LevelDisplayProps) {
 	const xpProgress = (playerLevel.currentXP / playerLevel.xpToNextLevel) * 100;
 
 	return (
-		<div className="fixed top-[280px] left-4 bg-black/70 backdrop-blur-sm border-2 border-yellow-600 rounded-lg p-4 min-w-[280px]">
+		<div className="fixed bottom-4 left-4 bg-black/70 backdrop-blur-sm border-2 border-yellow-600 rounded-lg p-4 min-w-[280px]">
 			{/* Level Badge */}
 			<div className="flex items-center gap-3 mb-3">
 				<div className="bg-gradient-to-br from-yellow-500 to-yellow-700 rounded-full w-12 h-12 flex items-center justify-center border-2 border-yellow-400 shadow-lg">
