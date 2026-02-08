@@ -4,9 +4,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { FBXLoader } from "three-stdlib";
 
-export default function GroundDecoration() {
+interface GroundDecorationProps {
+	onTreePositionsUpdate?: (positions: Array<{ x: number; z: number; radius: number }>) => void;
+}
+
+export default function GroundDecoration({ onTreePositionsUpdate }: GroundDecorationProps) {
 	const grassInstancedMeshRef = useRef<THREE.InstancedMesh>(null);
 	const [treeModels, setTreeModels] = useState<THREE.Group[]>([]);
+	const [treeBoundingBoxes, setTreeBoundingBoxes] = useState<THREE.Box3[]>([]);
 
 	// Load all tree FBX models
 	useEffect(() => {
@@ -24,6 +29,7 @@ export default function GroundDecoration() {
 		];
 
 		const loadedModels: THREE.Group[] = [];
+		const boundingBoxes: THREE.Box3[] = [];
 		let loadedCount = 0;
 
 		treeVariants.forEach((variant, index) => {
@@ -37,12 +43,17 @@ export default function GroundDecoration() {
 							child.receiveShadow = true;
 						}
 					});
+
+					// Calculate bounding box for this model
+					const box = new THREE.Box3().setFromObject(fbx);
+					boundingBoxes[index] = box;
 					loadedModels[index] = fbx;
 					loadedCount++;
 
 					// Once all models are loaded, update state
 					if (loadedCount === treeVariants.length) {
 						setTreeModels(loadedModels);
+						setTreeBoundingBoxes(boundingBoxes);
 					}
 				},
 				undefined,
@@ -85,23 +96,20 @@ export default function GroundDecoration() {
 
 		// Generate tree transforms with random model selection
 		for (let i = 0; i < treeCount; i++) {
-			const matrix = new THREE.Matrix4();
+			const modelIndex = Math.floor(Math.random() * 9); // Random model from 0-8
 			const position = new THREE.Vector3(
 				(Math.random() - 0.5) * mapSize,
-				0.5, // Position trees on the ground level
+				0, // Will be adjusted based on bounding box
 				(Math.random() - 0.5) * mapSize,
 			);
 			const rotation = new THREE.Euler(0, Math.random() * Math.PI * 2, 0);
 			const scale = 0.01 + Math.random() * 0.005; // FBX models are typically large, scale them down
-			const scaleVec = new THREE.Vector3(scale, scale, scale);
-			matrix.compose(
-				position,
-				new THREE.Quaternion().setFromEuler(rotation),
-				scaleVec,
-			);
+
 			treeTransforms.push({
-				matrix,
-				modelIndex: Math.floor(Math.random() * 9), // Random model from 0-8
+				position,
+				rotation,
+				scale,
+				modelIndex,
 			});
 		}
 
@@ -118,12 +126,25 @@ export default function GroundDecoration() {
 		}
 	}, [grassTransforms]);
 
+	// Update parent with tree collision data
+	useEffect(() => {
+		if (onTreePositionsUpdate && treeTransforms.length > 0) {
+			const treeCollisions = treeTransforms.map((tree) => ({
+				x: tree.position.x,
+				z: tree.position.z,
+				radius: 1.5, // Collision radius for trees
+			}));
+			onTreePositionsUpdate(treeCollisions);
+		}
+	}, [treeTransforms, onTreePositionsUpdate]);
+
 	return (
 		<group>
 			{/* Dense grass carpet - instanced for performance */}
 			<instancedMesh
 				ref={grassInstancedMeshRef}
 				args={[undefined, undefined, grassCount]}
+				frustumCulled={false}
 			>
 				<coneGeometry args={[1.5, 1, 10]} />
 				<meshStandardMaterial color="#6ec96e" />
@@ -131,22 +152,25 @@ export default function GroundDecoration() {
 
 			{/* Trees - FBX models with random variants */}
 			{treeModels.length > 0 &&
+				treeBoundingBoxes.length > 0 &&
 				treeTransforms.map((tree, index) => {
-					const pos = new THREE.Vector3();
-					const quat = new THREE.Quaternion();
-					const scale = new THREE.Vector3();
-					tree.matrix.decompose(pos, quat, scale);
-
 					const selectedModel = treeModels[tree.modelIndex];
 					if (!selectedModel) return null;
+
+					// Get the bounding box for this model variant
+					const boundingBox = treeBoundingBoxes[tree.modelIndex];
+
+					// Calculate y offset to place tree on ground (y=0)
+					// The bounding box min.y tells us how far below the origin the model extends
+					const yOffset = -boundingBox.min.y * tree.scale;
 
 					return (
 						<primitive
 							key={`tree-${index}`}
 							object={selectedModel.clone()}
-							position={[pos.x, pos.y, pos.z]}
-							quaternion={quat}
-							scale={[scale.x, scale.y, scale.z]}
+							position={[tree.position.x, yOffset, tree.position.z]}
+							rotation={tree.rotation}
+							scale={tree.scale}
 						/>
 					);
 				})}

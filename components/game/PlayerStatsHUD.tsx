@@ -2,12 +2,14 @@
 
 import { useEffect, useRef } from 'react'
 import { PlayerStats } from './PlayerState'
+import type { PlayerLevel } from './useLevelSystem'
 
 interface PlayerStatsHUDProps {
   stats: PlayerStats
+  playerLevel: PlayerLevel
 }
 
-export default function PlayerStatsHUD({ stats }: PlayerStatsHUDProps) {
+export default function PlayerStatsHUD({ stats, playerLevel }: PlayerStatsHUDProps) {
   const healthCanvasRef = useRef<HTMLCanvasElement>(null)
   const staminaCanvasRef = useRef<HTMLCanvasElement>(null)
 
@@ -163,14 +165,39 @@ export default function PlayerStatsHUD({ stats }: PlayerStatsHUDProps) {
         />
       </div>
 
-      {/* Level indicator */}
-      <div className="bg-black/80 border-2 border-white/40 px-3 py-1 inline-block">
+      {/* Level and Stats indicator */}
+      <div className="bg-black/80 border-2 border-white/40 px-3 py-1 inline-block mb-2">
         <span className="text-yellow-400 text-sm font-bold font-mono">
-          LVL {stats.level}
+          LVL {playerLevel.level}
         </span>
         <span className="text-gray-400 text-xs ml-2 font-mono">
-          XP: {stats.experience}
+          XP: {playerLevel.currentXP}/{playerLevel.xpToNextLevel}
         </span>
+      </div>
+
+      {/* Stats Display */}
+      <div className="bg-black/80 border-2 border-blue-400/40 px-3 py-2 inline-block">
+        <div className="text-blue-400 text-xs font-bold font-mono mb-1">📊 STATS:</div>
+        <div className="space-y-1">
+          <div className="text-white text-xs font-mono">
+            <span className="text-red-400">❤️ HP:</span> {stats.maxHealth}
+            {playerLevel.bonusStats.healthBonus > 0 && (
+              <span className="text-green-400"> (+{playerLevel.bonusStats.healthBonus})</span>
+            )}
+          </div>
+          <div className="text-white text-xs font-mono">
+            <span className="text-orange-400">⚔️ DMG:</span> 10
+            {playerLevel.bonusStats.damageBonus > 0 && (
+              <span className="text-green-400"> (+{playerLevel.bonusStats.damageBonus})</span>
+            )}
+          </div>
+          <div className="text-white text-xs font-mono">
+            <span className="text-cyan-400">🏃 SPD:</span> 5.0
+            {playerLevel.bonusStats.speedBonus > 0 && (
+              <span className="text-green-400"> (+{(playerLevel.bonusStats.speedBonus * 100).toFixed(0)}%)</span>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Stamina info tooltip */}

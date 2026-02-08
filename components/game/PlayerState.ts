@@ -10,8 +10,8 @@ export interface PlayerStats {
 }
 
 export const initialPlayerStats: PlayerStats = {
-  health: 20,
-  maxHealth: 20,
+  health: 100,
+  maxHealth: 100,
   stamina: 100,
   maxStamina: 100,
   hunger: 100,
@@ -52,7 +52,7 @@ export function addExperience(stats: PlayerStats, amount: number): PlayerStats {
   const newExp = stats.experience + amount
   const expPerLevel = 100
   const newLevel = Math.floor(newExp / expPerLevel) + 1
-  const maxHealth = 20 + (newLevel - 1) * 5
+  const maxHealth = 100 + (newLevel - 1) * 10
   const maxStamina = 100 + (newLevel - 1) * 10 // Gain +10 max stamina per level
 
   return {

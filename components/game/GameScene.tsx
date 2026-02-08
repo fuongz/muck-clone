@@ -1,12 +1,16 @@
 "use client";
 
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Euler, Quaternion, Vector2, Vector3 } from "three";
-import * as THREE from "three";
 import Clouds from "./Clouds";
 import FirstPersonHand from "./FirstPersonHand";
 import GroundDecoration from "./GroundDecoration";
+import Villager, { type VillagerData } from "./Villager";
+import Dog, { type DogData } from "./Dog";
+import type { PlayerLevel } from "./useLevelSystem";
+import DamageText, { type DamageTextData } from "./DamageText";
+import { damagePlayer, type PlayerStats } from "./PlayerState";
 
 interface GameSceneProps {
 	playerPos: number[];
@@ -28,6 +32,8 @@ interface GameSceneProps {
 	};
 	stats: any;
 	setStats: any;
+	playerLevel: PlayerLevel;
+	addXP: (amount: number) => void;
 }
 
 const GROUND_Y = 0;
@@ -40,40 +46,53 @@ export default function GameScene({
 	stamina,
 	stats,
 	setStats,
+	playerLevel,
+	addXP,
 }: GameSceneProps) {
 	const { camera, raycaster, scene } = useThree();
 	const playerRef = useRef({
 		pos: new Vector3(0, 1.6, 0),
 		vel: new Vector3(0, 0, 0),
+		knockbackVel: new Vector3(0, 0, 0),
 	});
 	const keysPressed = useRef<Record<string, boolean>>({});
 	const eulerRef = useRef({ x: 0, y: 0 });
 	const isGroundedRef = useRef(true);
 	const [spawnedEnemies, setSpawnedEnemies] = useState<
-		Array<{ id: string; position: Vector3; rotation: number; health: number; maxHealth: number }>
+		Array<{
+			id: string;
+			position: Vector3;
+			rotation: number;
+			health: number;
+			maxHealth: number;
+			isFollowing: boolean;
+			type: "villager" | "dog";
+			lastAttackTime: number;
+		}>
 	>([]);
-	const maxEnemies = 5;
-
-
-	// Load slime texture for enemies
-	const slimeTexture = useMemo(() => {
-		const loader = new THREE.TextureLoader();
-		const texture = loader.load('/Slime.png');
-		texture.magFilter = THREE.NearestFilter;
-		texture.minFilter = THREE.NearestFilter;
-		return texture;
-	}, []);
+	const maxEnemies = 10;
+	const [treePositions, setTreePositions] = useState<Array<{ x: number; z: number; radius: number }>>([]);
+	const [damageTexts, setDamageTexts] = useState<DamageTextData[]>([]);
 
 	useEffect(() => {
 		const handleKeyDown = (e: KeyboardEvent) => {
 			keysPressed.current[e.key.toLowerCase()] = true;
 
-			// Spawn enemy on G key press
+			// Spawn villager or dog mob on G key press
 			if (e.key.toLowerCase() === "g" && spawnedEnemies.length < maxEnemies) {
 				const angle = Math.random() * Math.PI * 2;
 				const distance = 10 + Math.random() * 10;
-				const x = playerRef.current.pos.x + Math.cos(angle) * distance;
-				const z = playerRef.current.pos.z + Math.sin(angle) * distance;
+				let x = playerRef.current.pos.x + Math.cos(angle) * distance;
+				let z = playerRef.current.pos.z + Math.sin(angle) * distance;
+
+				// Clamp to map bounds (with wall thickness)
+				const mapHalf = MAP_SIZE / 2 - 2;
+				x = Math.max(-mapHalf, Math.min(mapHalf, x));
+				z = Math.max(-mapHalf, Math.min(mapHalf, z));
+
+				// Randomly choose between villager and dog
+				const mobType: "villager" | "dog" = Math.random() < 0.5 ? "villager" : "dog";
+				const mobHealth = mobType === "villager" ? 100 : 50;
 
 				setSpawnedEnemies((prev) => [
 					...prev,
@@ -81,8 +100,11 @@ export default function GameScene({
 						id: `${Date.now()}-${Math.random()}`,
 						position: new Vector3(x, GROUND_Y, z),
 						rotation: 0,
-						health: 30,
-						maxHealth: 30,
+						health: mobHealth,
+						maxHealth: mobHealth,
+						isFollowing: false,
+						type: mobType,
+						lastAttackTime: 0,
 					},
 				]);
 			}
@@ -139,7 +161,7 @@ export default function GameScene({
 
 				if (intersects.length > 0) {
 					const distance = intersects[0].distance;
-					if (distance < 10) {
+					if (distance < 3.5) {
 						// Find which enemy was hit
 						let hitObject = intersects[0].object;
 						while (hitObject.parent && !hitObject.userData?.spawnedEnemyId) {
@@ -148,16 +170,47 @@ export default function GameScene({
 
 						const enemyId = hitObject.userData?.spawnedEnemyId;
 						if (enemyId) {
-							// Damage the enemy
-							setSpawnedEnemies((prev) =>
-								prev
-									.map((e) =>
-										e.id === enemyId
-											? { ...e, health: Math.max(0, e.health - 10) }
-											: e,
-									)
-									.filter((e) => e.health > 0),
-							);
+							// Calculate damage with level bonus
+							const baseDamage = 10;
+							const totalDamage = baseDamage + playerLevel.bonusStats.damageBonus;
+
+							// Damage the enemy, apply knockback, spawn damage text, and award XP if killed
+							setSpawnedEnemies((prev) => {
+								const updatedEnemies = prev.map((e) => {
+									if (e.id === enemyId) {
+										const newHealth = Math.max(0, e.health - totalDamage);
+
+										// Apply knockback
+										const knockbackDirection = new Vector3()
+											.subVectors(e.position, playerRef.current.pos)
+											.normalize();
+										const knockbackDistance = 2; // Push back 2 units
+										const newPosition = e.position.clone();
+										newPosition.x += knockbackDirection.x * knockbackDistance;
+										newPosition.z += knockbackDirection.z * knockbackDistance;
+
+										// Spawn damage text
+										setDamageTexts((texts) => [
+											...texts,
+											{
+												id: `damage-${Date.now()}-${Math.random()}`,
+												damage: totalDamage,
+												position: e.position.clone(),
+												createdAt: Date.now(),
+											},
+										]);
+
+										// Award XP if enemy died
+										if (e.health > 0 && newHealth === 0) {
+											addXP(25); // 25 XP per kill
+										}
+
+										return { ...e, health: newHealth, position: newPosition };
+									}
+									return e;
+								});
+								return updatedEnemies.filter((e) => e.health > 0);
+							});
 						}
 					}
 				}
@@ -175,7 +228,49 @@ export default function GameScene({
 			window.removeEventListener("mousemove", handleMouseMove);
 			window.removeEventListener("click", handleClick);
 		};
-	}, [camera, raycaster, scene, spawnedEnemies.length, stamina]);
+	}, [camera, raycaster, scene, spawnedEnemies.length, stamina, playerLevel.bonusStats.damageBonus, addXP]);
+
+	// Auto-spawn mobs every 5 seconds
+	useEffect(() => {
+		const spawnInterval = setInterval(() => {
+			setSpawnedEnemies((prev) => {
+				// Only spawn if below max
+				if (prev.length >= maxEnemies) {
+					return prev;
+				}
+
+				const angle = Math.random() * Math.PI * 2;
+				const distance = 10 + Math.random() * 10;
+				let x = playerRef.current.pos.x + Math.cos(angle) * distance;
+				let z = playerRef.current.pos.z + Math.sin(angle) * distance;
+
+				// Clamp to map bounds (with wall thickness)
+				const mapHalf = MAP_SIZE / 2 - 2;
+				x = Math.max(-mapHalf, Math.min(mapHalf, x));
+				z = Math.max(-mapHalf, Math.min(mapHalf, z));
+
+				// Randomly choose between villager and dog
+				const mobType: "villager" | "dog" = Math.random() < 0.5 ? "villager" : "dog";
+				const mobHealth = mobType === "villager" ? 100 : 50;
+
+				return [
+					...prev,
+					{
+						id: `${Date.now()}-${Math.random()}`,
+						position: new Vector3(x, GROUND_Y, z),
+						rotation: 0,
+						health: mobHealth,
+						maxHealth: mobHealth,
+						isFollowing: false,
+						type: mobType,
+						lastAttackTime: 0,
+					},
+				];
+			});
+		}, 5000); // Every 5 seconds
+
+		return () => clearInterval(spawnInterval);
+	}, []);
 
 	// Update stats once on mount
 	useEffect(() => {
@@ -198,6 +293,8 @@ export default function GameScene({
 		const JUMP_FORCE = 0.24; // Increased for jump height = 5
 		const ENEMY_SPEED = 0.03; // Enemy movement speed
 		const ENEMY_FOLLOW_DISTANCE = 2.0; // Stop following when this close
+		const ENEMY_DETECTION_RANGE = 5.0; // Start following when player within 5 steps
+		const ENEMY_LOSE_RANGE = 15.0; // Stop following when player beyond 15 steps
 
 		// Input
 		const forward = keysPressed.current.w;
@@ -221,7 +318,8 @@ export default function GameScene({
 			? BASE_MOVE_SPEED * SPRINT_MULTIPLIER
 			: BASE_MOVE_SPEED;
 
-		// Update spawned enemy positions to follow player
+		// Update spawned enemy positions to follow player and attack
+		const currentTime = Date.now();
 		setSpawnedEnemies((prevEnemies) =>
 			prevEnemies.map((enemy) => {
 				const direction = new Vector3()
@@ -229,21 +327,52 @@ export default function GameScene({
 					.normalize();
 				const distance = enemy.position.distanceTo(playerRef.current.pos);
 
-				// Calculate rotation to face player
-				const rotation = Math.atan2(direction.x, direction.z);
+				// Update following state based on distance
+				let isFollowing = enemy.isFollowing;
+				if (!isFollowing && distance <= ENEMY_DETECTION_RANGE) {
+					isFollowing = true; // Start following when within 5 steps
+				} else if (isFollowing && distance >= ENEMY_LOSE_RANGE) {
+					isFollowing = false; // Stop following when beyond 15 steps
+				}
 
-				// Only move if not too close to player
-				if (distance > ENEMY_FOLLOW_DISTANCE) {
+				// Calculate rotation to face player when following
+				const rotation = isFollowing ? Math.atan2(direction.x, direction.z) : enemy.rotation;
+
+				// Attack logic: if close enough and enough time passed since last attack
+				const ATTACK_RANGE = 2.5;
+				const ATTACK_COOLDOWN = 1500; // 1.5 seconds between attacks
+				if (isFollowing && distance <= ATTACK_RANGE && currentTime - enemy.lastAttackTime >= ATTACK_COOLDOWN) {
+					// Deal damage based on mob type
+					const damage = enemy.type === "villager" ? 10 : 5;
+					setStats((prevStats: PlayerStats) => damagePlayer(prevStats, damage));
+
+					// Apply knockback to player
+					const knockbackDirection = new Vector3()
+						.subVectors(playerRef.current.pos, enemy.position)
+						.normalize();
+					knockbackDirection.y = 0; // Only horizontal knockback
+					const knockbackStrength = 0.4; // Knockback force
+					playerRef.current.knockbackVel.set(
+						knockbackDirection.x * knockbackStrength,
+						0,
+						knockbackDirection.z * knockbackStrength
+					);
+
+					return { ...enemy, rotation, isFollowing, lastAttackTime: currentTime };
+				}
+
+				// Only move if following and not too close to player
+				if (isFollowing && distance > ENEMY_FOLLOW_DISTANCE) {
 					const newPosition = enemy.position.clone();
 					newPosition.x += direction.x * ENEMY_SPEED;
 					newPosition.z += direction.z * ENEMY_SPEED;
 					// Keep enemy at ground level
 					newPosition.y = GROUND_Y;
 
-					return { ...enemy, position: newPosition, rotation };
+					return { ...enemy, position: newPosition, rotation, isFollowing };
 				}
 
-				return { ...enemy, rotation };
+				return { ...enemy, rotation, isFollowing };
 			}),
 		);
 
@@ -274,6 +403,11 @@ export default function GameScene({
 		playerRef.current.vel.x *= FRICTION;
 		playerRef.current.vel.z *= FRICTION;
 
+		// Apply knockback velocity and decay it
+		playerRef.current.vel.x += playerRef.current.knockbackVel.x;
+		playerRef.current.vel.z += playerRef.current.knockbackVel.z;
+		playerRef.current.knockbackVel.multiplyScalar(0.85); // Decay knockback over time
+
 		// Limit horizontal speed
 		const hSpeed = Math.sqrt(
 			playerRef.current.vel.x ** 2 + playerRef.current.vel.z ** 2,
@@ -284,8 +418,28 @@ export default function GameScene({
 			playerRef.current.vel.z *= scale;
 		}
 
-		// Update position
-		playerRef.current.pos.add(playerRef.current.vel);
+		// Calculate new position
+		const newPos = playerRef.current.pos.clone().add(playerRef.current.vel);
+
+		// Check collision with trees
+		const playerRadius = 0.5;
+
+		for (const tree of treePositions) {
+			const dx = newPos.x - tree.x;
+			const dz = newPos.z - tree.z;
+			const distance = Math.sqrt(dx * dx + dz * dz);
+
+			if (distance < tree.radius + playerRadius) {
+				// Collision detected - push player out
+				const angle = Math.atan2(dz, dx);
+				const minDist = tree.radius + playerRadius;
+				newPos.x = tree.x + Math.cos(angle) * minDist;
+				newPos.z = tree.z + Math.sin(angle) * minDist;
+			}
+		}
+
+		// Apply position (with or without tree collision adjustment)
+		playerRef.current.pos.copy(newPos);
 
 		// Clamp to map bounds (with wall thickness)
 		const mapHalf = MAP_SIZE / 2 - 1.5; // Subtract wall thickness and player radius
@@ -339,6 +493,15 @@ export default function GameScene({
 				<meshStandardMaterial color="#4a7c2c" />
 			</mesh>
 
+			{/* Player attack range indicator circle */}
+			<mesh
+				position={[playerRef.current.pos.x, GROUND_Y + 0.1, playerRef.current.pos.z]}
+				rotation={[-Math.PI / 2, 0, 0]}
+			>
+				<ringGeometry args={[3.3, 3.5, 64]} />
+				<meshBasicMaterial color="#ff0000" transparent opacity={0.5} depthTest={false} />
+			</mesh>
+
 			{/* Boundary walls */}
 			<mesh position={[MAP_SIZE / 2 + 0.5, 3, 0]} receiveShadow>
 				<boxGeometry args={[1, 6, MAP_SIZE * 2]} />
@@ -372,64 +535,43 @@ export default function GameScene({
 			<Clouds />
 
 			{/* Ground decorations (grass and flowers) */}
-			<GroundDecoration />
+			<GroundDecoration onTreePositionsUpdate={setTreePositions} />
 
 			{/* First-person hand and sword */}
 			<FirstPersonHand />
 
-			{/* Spawned enemies (summoned with G key) - Now with Slime sprites! */}
-			{spawnedEnemies.map((enemy) => (
-				<group
-					key={enemy.id}
-					position={enemy.position}
-					rotation={[0, enemy.rotation, 0]}
-					userData={{ spawnedEnemyId: enemy.id }}
-				>
-					{/* Slime sprite - billboard effect to always face camera */}
-					<mesh
-						position={[0, 1, 0]}
-						userData={{ spawnedEnemyId: enemy.id }}
-						onUpdate={(self) => {
-							// Make sprite face camera (billboard)
-							self.lookAt(camera.position);
-						}}
-					>
-						<planeGeometry args={[2, 2]} />
-						<meshBasicMaterial
-							map={slimeTexture}
-							transparent
-							side={THREE.DoubleSide}
-							alphaTest={0.5}
-						/>
-					</mesh>
+			{/* Spawned mobs (villagers and dogs) - Minecraft-style mobs! */}
+			{spawnedEnemies.map((enemy) => {
+				if (enemy.type === "villager") {
+					const villagerData: VillagerData = {
+						id: enemy.id,
+						position: enemy.position,
+						health: enemy.health,
+						maxHealth: enemy.maxHealth,
+						speed: 0.03,
+					};
+					return <Villager key={enemy.id} data={villagerData} />;
+				} else {
+					const dogData: DogData = {
+						id: enemy.id,
+						position: enemy.position,
+						health: enemy.health,
+						maxHealth: enemy.maxHealth,
+						speed: 0.03,
+					};
+					return <Dog key={enemy.id} data={dogData} />;
+				}
+			})}
 
-					{/* Health bar */}
-					<group position={[0, 2.2, 0]}>
-						{/* Health bar background (black border) */}
-						<mesh position={[0, 0, -0.001]}>
-							<planeGeometry args={[1.28, 0.23]} />
-							<meshBasicMaterial color="#000000" />
-						</mesh>
-						{/* Health bar dark background */}
-						<mesh position={[0, 0, 0]}>
-							<planeGeometry args={[1.2, 0.15]} />
-							<meshBasicMaterial color="#330000" />
-						</mesh>
-						{/* Health bar foreground (red) */}
-						<mesh
-							position={[
-								-0.6 + (0.6 * enemy.health) / enemy.maxHealth,
-								0,
-								0.01,
-							]}
-						>
-							<planeGeometry
-								args={[(1.2 * enemy.health) / enemy.maxHealth, 0.12]}
-							/>
-							<meshBasicMaterial color="#CC0000" />
-						</mesh>
-					</group>
-				</group>
+			{/* Floating damage text */}
+			{damageTexts.map((damageText) => (
+				<DamageText
+					key={damageText.id}
+					data={damageText}
+					onComplete={(id) => {
+						setDamageTexts((prev) => prev.filter((dt) => dt.id !== id));
+					}}
+				/>
 			))}
 		</>
 	);
