@@ -22,10 +22,10 @@ export function HeartItem({ position }: HeartItemProps) {
 		groupRef.current.rotation.y = time * 2;
 	});
 
-	// Medical cross colors
-	const darkGreen = "#1a5c1a"; // Dark green outline
-	const brightGreen = "#4CAF50"; // Bright green center
-	const lightGreen = "#66BB6A"; // Light green highlight
+	// Medical cross colors - bright lime
+	const darkGreen = "#33CC33"; // Lime green outline
+	const brightGreen = "#66FF66"; // Bright lime center
+	const lightGreen = "#CCFFCC"; // Very light lime highlight
 
 	return (
 		<group ref={groupRef} position={[position.x, position.y, position.z]}>

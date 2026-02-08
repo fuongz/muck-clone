@@ -137,34 +137,34 @@ export const PixelHeart = () => (
 		style={{ imageRendering: "pixelated" }}
 	>
 		{/* Medical cross - Minecraft/pixel style */}
-		{/* Vertical bar - dark green outline */}
-		<rect x="6" y="2" width="1" height="1" fill="#1a5c1a" />
-		<rect x="9" y="2" width="1" height="1" fill="#1a5c1a" />
-		<rect x="6" y="13" width="1" height="1" fill="#1a5c1a" />
-		<rect x="9" y="13" width="1" height="1" fill="#1a5c1a" />
-		<rect x="5" y="3" width="1" height="10" fill="#1a5c1a" />
-		<rect x="10" y="3" width="1" height="10" fill="#1a5c1a" />
+		{/* Vertical bar - lime green outline */}
+		<rect x="6" y="2" width="1" height="1" fill="#33CC33" />
+		<rect x="9" y="2" width="1" height="1" fill="#33CC33" />
+		<rect x="6" y="13" width="1" height="1" fill="#33CC33" />
+		<rect x="9" y="13" width="1" height="1" fill="#33CC33" />
+		<rect x="5" y="3" width="1" height="10" fill="#33CC33" />
+		<rect x="10" y="3" width="1" height="10" fill="#33CC33" />
 
-		{/* Vertical bar - bright green center */}
-		<rect x="7" y="2" width="2" height="1" fill="#4CAF50" />
-		<rect x="6" y="3" width="4" height="10" fill="#4CAF50" />
-		<rect x="7" y="13" width="2" height="1" fill="#4CAF50" />
+		{/* Vertical bar - bright lime center */}
+		<rect x="7" y="2" width="2" height="1" fill="#66FF66" />
+		<rect x="6" y="3" width="4" height="10" fill="#66FF66" />
+		<rect x="7" y="13" width="2" height="1" fill="#66FF66" />
 
-		{/* Horizontal bar - dark green outline */}
-		<rect x="2" y="6" width="1" height="1" fill="#1a5c1a" />
-		<rect x="2" y="9" width="1" height="1" fill="#1a5c1a" />
-		<rect x="13" y="6" width="1" height="1" fill="#1a5c1a" />
-		<rect x="13" y="9" width="1" height="1" fill="#1a5c1a" />
-		<rect x="3" y="5" width="10" height="1" fill="#1a5c1a" />
-		<rect x="3" y="10" width="10" height="1" fill="#1a5c1a" />
+		{/* Horizontal bar - lime green outline */}
+		<rect x="2" y="6" width="1" height="1" fill="#33CC33" />
+		<rect x="2" y="9" width="1" height="1" fill="#33CC33" />
+		<rect x="13" y="6" width="1" height="1" fill="#33CC33" />
+		<rect x="13" y="9" width="1" height="1" fill="#33CC33" />
+		<rect x="3" y="5" width="10" height="1" fill="#33CC33" />
+		<rect x="3" y="10" width="10" height="1" fill="#33CC33" />
 
-		{/* Horizontal bar - bright green center */}
-		<rect x="2" y="7" width="1" height="2" fill="#4CAF50" />
-		<rect x="3" y="6" width="10" height="4" fill="#4CAF50" />
-		<rect x="13" y="7" width="1" height="2" fill="#4CAF50" />
+		{/* Horizontal bar - bright lime center */}
+		<rect x="2" y="7" width="1" height="2" fill="#66FF66" />
+		<rect x="3" y="6" width="10" height="4" fill="#66FF66" />
+		<rect x="13" y="7" width="1" height="2" fill="#66FF66" />
 
 		{/* Highlight on top for depth */}
-		<rect x="7" y="3" width="2" height="1" fill="#66BB6A" />
-		<rect x="4" y="7" width="1" height="2" fill="#66BB6A" />
+		<rect x="7" y="3" width="2" height="1" fill="#CCFFCC" />
+		<rect x="4" y="7" width="1" height="2" fill="#CCFFCC" />
 	</svg>
 );
