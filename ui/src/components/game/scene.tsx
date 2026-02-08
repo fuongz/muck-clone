@@ -158,7 +158,7 @@ export default function GameScene({
 
 			// Check for spawned enemies
 			const allEnemyObjects: any[] = [];
-			scene.traverse((obj) => {
+			scene.traverse((obj: any) => {
 				if (obj.userData?.spawnedEnemyId) {
 					allEnemyObjects.push(obj);
 				}

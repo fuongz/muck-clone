@@ -13,9 +13,11 @@ import {
 } from "./hud";
 import GameOverDialog from "./hud/game-over-dialog";
 import GameScene from "./scene";
+import StartMenu from "./start-menu";
 import { initialPlayerStats } from "./states";
 
 export default function Game() {
+	const [gameStarted, setGameStarted] = useState(false);
 	const [playerPos, setPlayerPos] = useState([0, 1.6, 0]);
 	const [playerStats, setPlayerStats] = useState({
 		moveSpeed: 5.0,
@@ -46,6 +48,11 @@ export default function Game() {
 		// Reload the page to reset all game state
 		window.location.reload();
 	};
+
+	// Show start menu if game hasn't started
+	if (!gameStarted) {
+		return <StartMenu onStartGame={() => setGameStarted(true)} />;
+	}
 
 	return (
 		<div
