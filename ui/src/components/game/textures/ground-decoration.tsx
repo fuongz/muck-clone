@@ -102,8 +102,10 @@ function AnimatedTree({
 			shakeIntensity.current = (1 - progress) * 0.1;
 
 			// Apply shake to rotation
-			groupRef.current.rotation.x = Math.sin(Date.now() * 0.05) * shakeIntensity.current;
-			groupRef.current.rotation.z = Math.cos(Date.now() * 0.05) * shakeIntensity.current;
+			groupRef.current.rotation.x =
+				Math.sin(Date.now() * 0.05) * shakeIntensity.current;
+			groupRef.current.rotation.z =
+				Math.cos(Date.now() * 0.05) * shakeIntensity.current;
 		} else {
 			// Reset to original rotation
 			groupRef.current.rotation.x = 0;
@@ -314,7 +316,8 @@ export function GroundDecoration({
 					const yOffset = -boundingBox.min.y * tree.scale;
 
 					// Calculate health bar height (position it at top of tree)
-					const treeHeight = (boundingBox.max.y - boundingBox.min.y) * tree.scale;
+					const treeHeight =
+						(boundingBox.max.y - boundingBox.min.y) * tree.scale;
 					const healthBarHeight = treeHeight + 1; // 1 unit above tree top
 
 					const clonedModel = selectedModel.clone();
@@ -348,7 +351,10 @@ export function GroundDecoration({
 							{canCut && (
 								<>
 									{/* Green circle on ground showing tree is in cutting range */}
-									<mesh position={[tree.x, 0.15, tree.z]} rotation={[-Math.PI / 2, 0, 0]}>
+									<mesh
+										position={[tree.x, 0.15, tree.z]}
+										rotation={[-Math.PI / 2, 0, 0]}
+									>
 										<ringGeometry args={[1.8, 2.2, 32]} />
 										<meshBasicMaterial
 											color="#00ff00"
@@ -358,7 +364,10 @@ export function GroundDecoration({
 										/>
 									</mesh>
 									{/* Pulsing fill circle */}
-									<mesh position={[tree.x, 0.1, tree.z]} rotation={[-Math.PI / 2, 0, 0]}>
+									<mesh
+										position={[tree.x, 0.1, tree.z]}
+										rotation={[-Math.PI / 2, 0, 0]}
+									>
 										<circleGeometry args={[1.8, 32]} />
 										<meshBasicMaterial
 											color="#00ff00"

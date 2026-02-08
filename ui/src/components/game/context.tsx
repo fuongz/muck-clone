@@ -2,6 +2,11 @@
 
 import type React from "react";
 import { createContext, useContext, useState } from "react";
+import {
+	getGameState,
+	isIndexedDBSupported,
+	saveGameState,
+} from "@/lib/indexed-db";
 import type { InventorySlot, WeaponType } from "@/types";
 
 interface GameContextType {
@@ -22,6 +27,9 @@ interface GameContextType {
 	moveItem: (fromIndex: number, toIndex: number) => void;
 	equippedSlotIndex: number;
 	setEquippedSlotIndex: (index: number) => void;
+	saveGame: () => Promise<boolean>;
+	loadGame: () => Promise<boolean>;
+	startNewGame: () => void;
 }
 
 const GameContext = createContext<GameContextType | undefined>(undefined);
@@ -65,19 +73,23 @@ const DEFAULT_INVENTORY_SLOTS: InventorySlot[] = [
 	})),
 ];
 
+// Default initial inventory
+const DEFAULT_INVENTORY: Record<string, number> = {
+	wood: 0,
+	stone: 0,
+	dirt: 0,
+	wood_log: 0,
+	stone_pickaxe: 0,
+	wooden_axe: 0,
+};
+
 export function GameContextProvider({
 	children,
 }: {
 	children: React.ReactNode;
 }) {
-	const [inventory, setInventory] = useState<Record<string, number>>({
-		wood: 0,
-		stone: 0,
-		dirt: 0,
-		wood_log: 0,
-		stone_pickaxe: 0,
-		wooden_axe: 0,
-	});
+	const [inventory, setInventory] =
+		useState<Record<string, number>>(DEFAULT_INVENTORY);
 
 	const [inventorySlots, setInventorySlots] = useState<InventorySlot[]>(
 		DEFAULT_INVENTORY_SLOTS,
@@ -88,10 +100,14 @@ export function GameContextProvider({
 	// Initialize equipped weapon based on first slot
 	const firstSlotItem = DEFAULT_INVENTORY_SLOTS[0]?.item;
 	const initialWeapon: WeaponType =
-		firstSlotItem && (firstSlotItem.type === "sword" || firstSlotItem.type === "pickaxe" || firstSlotItem.type === "axe")
+		firstSlotItem &&
+		(firstSlotItem.type === "sword" ||
+			firstSlotItem.type === "pickaxe" ||
+			firstSlotItem.type === "axe")
 			? firstSlotItem.type
 			: "empty";
-	const [equippedWeapon, setEquippedWeapon] = useState<WeaponType>(initialWeapon);
+	const [equippedWeapon, setEquippedWeapon] =
+		useState<WeaponType>(initialWeapon);
 
 	const addItem = (item: string, amount: number) => {
 		setInventory((prev) => ({
@@ -144,6 +160,63 @@ export function GameContextProvider({
 		});
 	};
 
+	// Manual save game to IndexedDB
+	const saveGame = async (): Promise<boolean> => {
+		if (!isIndexedDBSupported()) {
+			console.warn("IndexedDB is not supported in this browser");
+			return false;
+		}
+
+		try {
+			await saveGameState({
+				inventory,
+				inventorySlots,
+				equippedWeapon,
+				equippedSlotIndex,
+			});
+			return true;
+		} catch (error) {
+			console.error("Failed to save game:", error);
+			return false;
+		}
+	};
+
+	// Load game from IndexedDB
+	const loadGame = async (): Promise<boolean> => {
+		if (!isIndexedDBSupported()) {
+			console.warn("IndexedDB is not supported in this browser");
+			return false;
+		}
+
+		try {
+			const savedState = await getGameState();
+			if (savedState) {
+				console.log("Loading game state from IndexedDB");
+				if (savedState.inventory) setInventory(savedState.inventory);
+				if (savedState.inventorySlots)
+					setInventorySlots(savedState.inventorySlots);
+				if (savedState.equippedWeapon)
+					setEquippedWeapon(savedState.equippedWeapon as WeaponType);
+				if (savedState.equippedSlotIndex !== undefined)
+					setEquippedSlotIndex(savedState.equippedSlotIndex);
+				return true;
+			}
+			return false;
+		} catch (error) {
+			console.error("Failed to load game:", error);
+			return false;
+		}
+	};
+
+	// Start a new game (reset to defaults)
+	const startNewGame = () => {
+		console.log("Starting new game");
+		setInventory({ ...DEFAULT_INVENTORY });
+		setInventorySlots([...DEFAULT_INVENTORY_SLOTS]);
+		setEquippedWeapon(initialWeapon);
+		setEquippedSlotIndex(0);
+	};
+
 	return (
 		<GameContext.Provider
 			value={{
@@ -161,6 +234,9 @@ export function GameContextProvider({
 				moveItem,
 				equippedSlotIndex,
 				setEquippedSlotIndex,
+				saveGame,
+				loadGame,
+				startNewGame,
 			}}
 		>
 			{children}

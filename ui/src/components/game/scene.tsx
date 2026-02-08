@@ -760,7 +760,9 @@ export default function GameScene({
 			// Heal player for each heart collected (20 HP per heart)
 			if (heartsToCollect.length > 0) {
 				const totalHealing = heartsToCollect.length * 20;
-				setStats((prevStats: PlayerStats) => healPlayer(prevStats, totalHealing));
+				setStats((prevStats: PlayerStats) =>
+					healPlayer(prevStats, totalHealing),
+				);
 			}
 
 			// Remove collected hearts

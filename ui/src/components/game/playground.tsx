@@ -14,6 +14,7 @@ import {
 	SimpleHUD,
 } from "./hud";
 import GameOverDialog from "./hud/game-over-dialog";
+import { PauseMenu } from "./hud/pause-menu";
 import GameScene from "./scene";
 import StartMenu from "./start-menu";
 import { initialPlayerStats } from "./states";
@@ -60,7 +61,10 @@ export default function Game() {
 		document.addEventListener("pointerlockchange", handlePointerLockChange);
 
 		return () => {
-			document.removeEventListener("pointerlockchange", handlePointerLockChange);
+			document.removeEventListener(
+				"pointerlockchange",
+				handlePointerLockChange,
+			);
 		};
 	}, [isInventoryOpen, isGameOver]);
 
@@ -73,6 +77,12 @@ export default function Game() {
 		window.location.reload();
 	};
 
+	// Quit to menu function
+	const handleQuitToMenu = () => {
+		setGameStarted(false);
+		setIsPaused(false);
+	};
+
 	// Show start menu if game hasn't started
 	if (!gameStarted) {
 		return <StartMenu onStartGame={() => setGameStarted(true)} />;
@@ -81,7 +91,9 @@ export default function Game() {
 	return (
 		<div
 			className="w-full h-screen relative"
-			style={{ cursor: isGameOver || isInventoryOpen || isPaused ? "auto" : "none" }}
+			style={{
+				cursor: isGameOver || isInventoryOpen || isPaused ? "auto" : "none",
+			}}
 		>
 			{!isGameOver && (
 				<Canvas
@@ -133,17 +145,12 @@ export default function Game() {
 				</>
 			)}
 
-			{/* Pause overlay */}
-			{!isGameOver && isPaused && (
-				<div className="absolute inset-0 flex items-center justify-center bg-black/50 backdrop-blur-sm z-50">
-					<div className="bg-gray-900/90 border-2 border-gray-700 rounded-lg p-8 text-center">
-						<h2 className="text-4xl font-bold text-white mb-4">Game Paused</h2>
-						<p className="text-gray-300 text-lg mb-2">
-							Click anywhere to resume playing
-						</p>
-						<p className="text-gray-400 text-sm">Press ESC to pause</p>
-					</div>
-				</div>
+			{/* Pause menu */}
+			{!isGameOver && (
+				<PauseMenu
+					onResume={() => setIsPaused(false)}
+					onQuitToMenu={handleQuitToMenu}
+				/>
 			)}
 
 			{/* Game over dialog */}

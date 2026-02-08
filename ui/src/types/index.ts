@@ -1,2 +1,2 @@
-export * from "./weapon";
 export * from "./inventory";
+export * from "./weapon";
