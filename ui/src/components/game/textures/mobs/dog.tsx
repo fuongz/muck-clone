@@ -4,18 +4,11 @@ import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import type * as THREE from "three";
 import { Vector3 } from "three";
+import type { EnemyData } from "../../config/enemy-config";
 import { MobHealthBar } from "../mob-common";
 
-export interface DogData {
-	id: string;
-	position: Vector3;
-	health: number;
-	maxHealth: number;
-	speed: number;
-}
-
 interface DogProps {
-	data: DogData;
+	data: EnemyData;
 }
 
 export function Dog({ data }: DogProps) {

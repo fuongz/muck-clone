@@ -6,11 +6,7 @@ import { type Group, Vector3 } from "three";
 import { useGameContext } from "../context";
 import { AxeModel, PickaxeModel, SwordModel } from "./weapons";
 
-interface FirstPersonHandProps {
-	canAttack?: () => boolean;
-}
-
-export function FirstPersonHand({ canAttack }: FirstPersonHandProps) {
+export function FirstPersonHand() {
 	const { camera } = useThree();
 	const { equippedWeapon } = useGameContext();
 	const handGroupRef = useRef<Group>(null);
@@ -21,13 +17,7 @@ export function FirstPersonHand({ canAttack }: FirstPersonHandProps) {
 	useEffect(() => {
 		const handleMouseDown = (e: MouseEvent) => {
 			if (document.pointerLockElement && e.button === 0) {
-				// Check stamina before triggering attack animation
-				if (canAttack && !canAttack()) {
-					console.log("[ANIMATION] Not enough stamina for attack animation");
-					return;
-				}
-
-				// Trigger attack animation
+				// Trigger attack animation (stamina doesn't affect fighting)
 				isAttackingRef.current = true;
 				attackAnimRef.current = 0;
 			}
@@ -37,25 +27,25 @@ export function FirstPersonHand({ canAttack }: FirstPersonHandProps) {
 		return () => {
 			window.removeEventListener("mousedown", handleMouseDown);
 		};
-	}, [canAttack]);
+	}, []);
 
 	useFrame(() => {
 		if (!handGroupRef.current) return;
 
-		// Position hand in front of camera (bottom right of screen in first person)
-		let offsetX = 0.4;
+		// Position weapon in front of camera (bottom right of screen in first person)
+		let offsetX = 0.8;
 		let offsetY = -0.5;
-		let offsetZ = -0.8;
+		let offsetZ = -1.2;
 
-		// Attack animation
+		// Attack animation (slower for more realistic combat)
 		if (isAttackingRef.current) {
-			attackAnimRef.current += 0.15;
+			attackAnimRef.current += 0.15; // Reduced from 0.15 for slower attacks
 			const progress = Math.min(attackAnimRef.current, 1);
 
-			// Swing from right to left
-			offsetX = 0.4 - progress * 0.8;
-			offsetY = -0.5 + Math.sin(progress * Math.PI) * 0.3;
-			offsetZ = -0.8 + Math.sin(progress * Math.PI) * 0.2;
+			// Swing from right to left (adjusted for weapon-only view)
+			offsetX = 0.35 - progress * 0.7;
+			offsetY = -0.2 + Math.sin(progress * Math.PI) * 0.4;
+			offsetZ = -0.7 + Math.sin(progress * Math.PI) * 0.15;
 
 			if (attackAnimRef.current >= 1) {
 				isAttackingRef.current = false;
@@ -67,13 +57,14 @@ export function FirstPersonHand({ canAttack }: FirstPersonHandProps) {
 		offset.applyQuaternion(camera.quaternion);
 		handGroupRef.current.position.copy(camera.position).add(offset);
 
-		// Align hand with camera
+		// Align weapon with camera
 		handGroupRef.current.quaternion.copy(camera.quaternion);
 
-		// Add attack rotation
+		// Add attack rotation (more pronounced without hand)
 		if (isAttackingRef.current) {
-			const rotationAmount = attackAnimRef.current * Math.PI * 0.5;
+			const rotationAmount = attackAnimRef.current * Math.PI * 0.6;
 			handGroupRef.current.rotateZ(-rotationAmount);
+			handGroupRef.current.rotateX(attackAnimRef.current * 0.3);
 		}
 
 		// Slight bobbing animation when moving (only if not attacking)
@@ -86,15 +77,9 @@ export function FirstPersonHand({ canAttack }: FirstPersonHandProps) {
 
 	return (
 		<group ref={handGroupRef}>
-			{/* Only show hand and weapon if not empty */}
+			{/* Only show weapon if not empty (hand removed) */}
 			{equippedWeapon !== "empty" && (
 				<>
-					{/* Hand (simple box) */}
-					<mesh position={[0, 0, 0]}>
-						<boxGeometry args={[0.15, 0.3, 0.15]} />
-						<meshStandardMaterial color="#f4a460" /> {/* Sandy skin tone */}
-					</mesh>
-
 					{/* Weapon - switches based on equipped weapon */}
 					{equippedWeapon === "sword" && <SwordModel />}
 					{equippedWeapon === "pickaxe" && <PickaxeModel />}

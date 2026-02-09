@@ -1,15 +1,17 @@
 "use client";
 
 import { Canvas } from "@react-three/fiber";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useGameContext } from "./context";
 import { HealthEffects } from "./effects";
 import { useLevelSystem, useStamina } from "./hooks";
 import {
+	DevModeHUD,
 	EquipmentHUD,
 	InventoryHUD,
 	LevelDisplay,
 	LevelUpNotification,
+	type PerformanceMetrics,
 	PlayerStatsHUD,
 	SimpleHUD,
 } from "./hud";
@@ -30,6 +32,20 @@ export default function Game() {
 	const [stats, setStats] = useState(initialPlayerStats);
 	const [isGameOver, setIsGameOver] = useState(false);
 	const [isPaused, setIsPaused] = useState(true); // Start paused until user clicks to play
+
+	// Dev mode state
+	const [devMode, setDevMode] = useState({
+		unlimitedStamina: false,
+	});
+
+	// Performance metrics state
+	const [performanceMetrics, setPerformanceMetrics] =
+		useState<PerformanceMetrics>({
+			fps: 0,
+			memory: null,
+			frameTime: 0,
+			cpuLoad: 0,
+		});
 
 	// Get inventory state from context
 	const { isInventoryOpen, startNewGame } = useGameContext();
@@ -84,9 +100,7 @@ export default function Game() {
 		// Reset inventory and equipment using context
 		startNewGame();
 
-		// Force Canvas to re-render by toggling game started
-		setGameStarted(false);
-		setTimeout(() => setGameStarted(true), 0);
+		// No need to unmount/remount Canvas - just reset state
 	};
 
 	// Quit to menu function
@@ -107,33 +121,50 @@ export default function Game() {
 				cursor: isGameOver || isInventoryOpen || isPaused ? "auto" : "none",
 			}}
 		>
-			{!isGameOver && (
-				<Canvas
-					camera={{
-						position: [0, 1.6, 0],
-						fov: 75,
-						near: 0.1,
-						far: 1000,
-					}}
-					onCreated={(state) => {
-						state.gl.shadowMap.enabled = true;
-						state.gl.shadowMap.type = 1;
-					}}
-				>
-					<color attach="background" args={["#87ceeb"]} />
-					<fog attach="fog" args={["#87ceeb", 50, 200]} />
-					<GameScene
-						playerPos={playerPos}
-						setPlayerPos={setPlayerPos}
-						setPlayerStats={setPlayerStats}
-						stamina={stamina}
-						stats={stats}
-						setStats={setStats}
-						playerLevel={playerLevel}
-						addXP={addXP}
-						isPaused={isPaused}
-					/>
-				</Canvas>
+			<Canvas
+				camera={{
+					position: [0, 1.6, 0],
+					fov: 75,
+					near: 0.1,
+					far: 1000,
+				}}
+				onCreated={(state) => {
+					state.gl.shadowMap.enabled = true;
+					state.gl.shadowMap.type = 1;
+				}}
+				gl={{
+					preserveDrawingBuffer: true,
+				}}
+			>
+				<color attach="background" args={["#87ceeb"]} />
+				<fog attach="fog" args={["#87ceeb", 50, 200]} />
+				<Suspense fallback={null}>
+					<group visible={!isGameOver}>
+						<GameScene
+							playerPos={playerPos}
+							setPlayerPos={setPlayerPos}
+							setPlayerStats={setPlayerStats}
+							stamina={stamina}
+							stats={stats}
+							setStats={setStats}
+							playerLevel={playerLevel}
+							addXP={addXP}
+							isPaused={isPaused || isGameOver}
+							devMode={devMode}
+							setDevMode={setDevMode}
+							onPerformanceMetricsUpdate={setPerformanceMetrics}
+						/>
+					</group>
+				</Suspense>
+			</Canvas>
+
+			{/* Click to play overlay when paused and not in menu */}
+			{isPaused && !isGameOver && (
+				<div className="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none">
+					<div className="text-white text-4xl font-bold animate-pulse">
+						Click to Play
+					</div>
+				</div>
 			)}
 
 			{/* Health effects (red vignette and grayscale) */}
@@ -141,8 +172,14 @@ export default function Game() {
 
 			{!isGameOver && (
 				<>
+					<DevModeHUD devMode={devMode} />
+					{/* <PerformanceMetricsHUD metrics={performanceMetrics} /> */}
 					<PlayerStatsHUD stats={stats} playerLevel={playerLevel} />
-					<SimpleHUD playerPos={playerPos} playerStats={playerStats} />
+					<SimpleHUD
+						performanceMetrics={performanceMetrics}
+						playerPos={playerPos}
+						playerStats={playerStats}
+					/>
 					<EquipmentHUD />
 					<LevelDisplay playerLevel={playerLevel} />
 					<InventoryHUD />

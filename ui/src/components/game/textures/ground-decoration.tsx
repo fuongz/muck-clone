@@ -1,63 +1,22 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { FBXLoader } from "three-stdlib";
+import {
+	DEFAULT_GRASS_MATERIAL_CONFIG,
+	type GrassQuality,
+	getGrassConfig,
+} from "../config/grass-config";
+import {
+	createCrossGrassBladeGeometry,
+	createGrassBladeGeometry,
+	createGrassClumpGeometry,
+} from "../geometries/grass-blade-geometry";
+import { useFrustumCulling } from "../hooks";
+import { useGrassMaterial } from "../materials/grass-material";
 import { MobHealthBar } from "./mob-common";
-
-// Distance debug text component using canvas sprite
-function DistanceText({
-	position,
-	distance,
-}: {
-	position: [number, number, number];
-	distance: number;
-}) {
-	const spriteRef = useRef<THREE.Sprite>(null);
-
-	useEffect(() => {
-		if (!spriteRef.current) return;
-
-		// Create canvas for text
-		const canvas = document.createElement("canvas");
-		const context = canvas.getContext("2d");
-		if (!context) return;
-
-		canvas.width = 256;
-		canvas.height = 128;
-
-		// Clear canvas
-		context.clearRect(0, 0, canvas.width, canvas.height);
-
-		// Draw background
-		context.fillStyle = "rgba(0, 0, 0, 0.7)";
-		context.roundRect(10, 30, 236, 68, 10);
-		context.fill();
-
-		// Draw text
-		context.font = "bold 48px monospace";
-		context.fillStyle = "#ffffff";
-		context.textAlign = "center";
-		context.textBaseline = "middle";
-		context.fillText(`${distance.toFixed(1)}m`, 128, 64);
-
-		// Create texture from canvas
-		const texture = new THREE.CanvasTexture(canvas);
-		texture.needsUpdate = true;
-
-		// Update sprite material
-		const material = spriteRef.current.material as THREE.SpriteMaterial;
-		material.map = texture;
-		material.needsUpdate = true;
-	}, [distance]);
-
-	return (
-		<sprite ref={spriteRef} position={position} scale={[2, 1, 1]}>
-			<spriteMaterial transparent opacity={0.9} depthTest={false} />
-		</sprite>
-	);
-}
+import { PixelTree } from "./pixel-tree";
 
 export interface TreeData {
 	id: string;
@@ -74,18 +33,20 @@ export interface TreeData {
 }
 
 // Animated tree component with shake effect
-function AnimatedTree({
-	model,
+function AnimatedPixelTree({
 	position,
 	rotation,
 	scale,
+	variant,
 	lastDamageTime,
+	treeId,
 }: {
-	model: THREE.Group;
 	position: [number, number, number];
 	rotation: [number, number, number];
 	scale: number;
+	variant: number;
 	lastDamageTime?: number;
+	treeId: string;
 }) {
 	const groupRef = useRef<THREE.Group>(null);
 	const shakeIntensity = useRef(0);
@@ -114,13 +75,23 @@ function AnimatedTree({
 		}
 	});
 
+	// Set userData on mount so all meshes can be targeted
+	useEffect(() => {
+		if (groupRef.current) {
+			groupRef.current.userData = { treeId };
+			groupRef.current.traverse((child) => {
+				child.userData = { treeId };
+			});
+		}
+	}, [treeId]);
+
 	return (
 		<group ref={groupRef}>
-			<primitive
-				object={model}
+			<PixelTree
 				position={position}
 				rotation={rotation}
 				scale={scale}
+				variant={variant}
 			/>
 		</group>
 	);
@@ -134,7 +105,7 @@ interface GroundDecorationProps {
 	onTreesUpdate?: (trees: TreeData[]) => void;
 	targetedTreeId?: string | null;
 	equippedWeapon?: string;
-	playerPos?: number[];
+	grassQuality?: GrassQuality; // Add quality setting
 }
 
 export function GroundDecoration({
@@ -143,83 +114,45 @@ export function GroundDecoration({
 	onTreesUpdate,
 	targetedTreeId,
 	equippedWeapon,
-	playerPos = [0, 0, 0],
+	grassQuality = "high", // Default to high quality
 }: GroundDecorationProps) {
 	const grassInstancedMeshRef = useRef<THREE.InstancedMesh>(null);
-	const [treeModels, setTreeModels] = useState<THREE.Group[]>([]);
-	const [treeBoundingBoxes, setTreeBoundingBoxes] = useState<THREE.Box3[]>([]);
 
-	// Load all tree FBX models
-	useEffect(() => {
-		const loader = new FBXLoader();
-		const treeVariants = [
-			"tree-01.fbx",
-			"tree-02.fbx",
-			"tree-03.fbx",
-			"tree-04.fbx",
-			"tree-05.fbx",
-			"tree-06.fbx",
-			"tree-07.fbx",
-			"tree-08.fbx",
-			"tree-09.fbx",
-		];
+	// Get quality configuration
+	const qualityConfig = useMemo(
+		() => getGrassConfig(grassQuality),
+		[grassQuality],
+	);
 
-		const loadedModels: THREE.Group[] = [];
-		const boundingBoxes: THREE.Box3[] = [];
-		let loadedCount = 0;
-
-		treeVariants.forEach((variant, index) => {
-			loader.load(
-				`/textures/tree/${variant}`,
-				(fbx) => {
-					// Enable shadows
-					fbx.traverse((child) => {
-						if ((child as THREE.Mesh).isMesh) {
-							child.castShadow = true;
-							child.receiveShadow = true;
-						}
-					});
-
-					// Calculate bounding box for this model
-					const box = new THREE.Box3().setFromObject(fbx);
-					boundingBoxes[index] = box;
-					loadedModels[index] = fbx;
-					loadedCount++;
-
-					// Once all models are loaded, update state
-					if (loadedCount === treeVariants.length) {
-						setTreeModels(loadedModels);
-						setTreeBoundingBoxes(boundingBoxes);
-					}
-				},
-				undefined,
-				(error) => console.error(`Error loading ${variant}:`, error),
-			);
-		});
-	}, []);
+	// Frustum culling for trees - same settings as scene
+	const { shouldRenderObject } = useFrustumCulling({
+		maxDistance: 150,
+		useFrustumCheck: true,
+	});
 
 	// Initialize trees with health data on first mount
 	useEffect(() => {
 		if (trees && trees.length === 0 && onTreesUpdate) {
-			const mapSize = 90;
-			const treeCount = 20;
+			const mapSize = 900;
+			const treeCount = 100;
 			const initialTrees: TreeData[] = [];
 
 			for (let i = 0; i < treeCount; i++) {
-				const modelIndex = Math.floor(Math.random() * 9); // Random model from 0-8
+				const modelIndex = Math.floor(Math.random() * 9); // Random variant from 0-8
 				const position = new THREE.Vector3(
 					(Math.random() - 0.5) * mapSize,
 					0,
 					(Math.random() - 0.5) * mapSize,
 				);
 				const rotation = new THREE.Euler(0, Math.random() * Math.PI * 2, 0);
-				const scale = 0.01 + Math.random() * 0.005;
+				// Scale for pixel trees (block-based, so larger scale than FBX)
+				const scale = 0.8 + Math.random() * 0.4; // 0.8 to 1.2
 
 				initialTrees.push({
 					id: `tree-${Date.now()}-${i}`,
 					x: position.x,
 					z: position.z,
-					radius: 1.5,
+					radius: 2.5, // Slightly larger collision for pixel trees
 					health: 50,
 					maxHealth: 50,
 					position,
@@ -233,14 +166,40 @@ export function GroundDecoration({
 		}
 	}, [trees, onTreesUpdate]);
 
-	// Pre-compute all transformations
+	// Custom grass material with wind animation and color gradients
+	const { material: grassMaterial, materialRef } = useGrassMaterial({
+		...DEFAULT_GRASS_MATERIAL_CONFIG,
+		// Disable wind animation if quality is low
+		windSpeed: qualityConfig.windEnabled
+			? DEFAULT_GRASS_MATERIAL_CONFIG.windSpeed
+			: 0,
+		windStrength: qualityConfig.windEnabled
+			? DEFAULT_GRASS_MATERIAL_CONFIG.windStrength
+			: 0,
+	});
+
+	// Create grass blade geometry based on quality setting
+	const grassGeometry = useMemo(() => {
+		switch (qualityConfig.bladeComplexity) {
+			case "simple":
+				return createGrassBladeGeometry();
+			case "cross":
+				return createCrossGrassBladeGeometry();
+			case "clump":
+				return createGrassClumpGeometry(3);
+			default:
+				return createCrossGrassBladeGeometry();
+		}
+	}, [qualityConfig.bladeComplexity]);
+
+	// Pre-compute all transformations with quality-based count
 	const { grassCount, grassTransforms } = useMemo(() => {
-		const mapSize = 90;
-		const grassCount = 80000; // Very dense grass carpet for realistic coverage
+		const mapSize = 900;
+		const grassCount = qualityConfig.instanceCount; // Quality-based instance count
 
 		const grassTransforms = [];
 
-		// Generate very dense grass transforms for thick carpet effect
+		// Generate grass transforms with better distribution
 		for (let i = 0; i < grassCount; i++) {
 			const matrix = new THREE.Matrix4();
 			const position = new THREE.Vector3(
@@ -249,11 +208,11 @@ export function GroundDecoration({
 				(Math.random() - 0.5) * mapSize,
 			);
 			const rotation = new THREE.Euler(0, Math.random() * Math.PI * 2, 0);
-			// Larger, more visible grass blades
+			// Taller, more realistic grass blades
 			const scale = new THREE.Vector3(
-				0.3 + Math.random() * 0.15,
-				0.5 + Math.random() * 0.2,
-				0.3 + Math.random() * 0.15,
+				0.8 + Math.random() * 0.4, // Width variation
+				1.2 + Math.random() * 0.6, // Height variation (1.2 to 1.8)
+				0.8 + Math.random() * 0.4, // Depth variation
 			);
 			matrix.compose(
 				position,
@@ -264,7 +223,7 @@ export function GroundDecoration({
 		}
 
 		return { grassCount, grassTransforms };
-	}, []);
+	}, [qualityConfig.instanceCount]);
 
 	// Set grass instance matrices on mount
 	useEffect(() => {
@@ -273,6 +232,11 @@ export function GroundDecoration({
 				grassInstancedMeshRef.current?.setMatrixAt(i, matrix);
 			});
 			grassInstancedMeshRef.current.instanceMatrix.needsUpdate = true;
+
+			// IMPORTANT: Compute bounding sphere for frustum culling to work correctly
+			// Without this, the instanced mesh may be culled incorrectly
+			grassInstancedMeshRef.current.computeBoundingSphere();
+			grassInstancedMeshRef.current.frustumCulled = false; // Disable for now to prevent disappearing
 		}
 	}, [grassTransforms]);
 
@@ -290,112 +254,89 @@ export function GroundDecoration({
 
 	return (
 		<group>
-			{/* Dense grass carpet - instanced for performance */}
+			{/* Enhanced grass with custom shaders and wind animation */}
 			<instancedMesh
 				ref={grassInstancedMeshRef}
-				args={[undefined, undefined, grassCount]}
-				frustumCulled={false}
+				args={[grassGeometry, grassMaterial, grassCount]}
+				castShadow={qualityConfig.shadowsEnabled}
+				receiveShadow={qualityConfig.shadowsEnabled}
 			>
-				<coneGeometry args={[1.5, 1, 10]} />
-				<meshStandardMaterial color="#6ec96e" />
+				{/* Material is passed via args, but we need the ref for animation */}
+				<primitive object={grassMaterial} ref={materialRef} attach="material" />
 			</instancedMesh>
 
-			{/* Trees - FBX models with random variants */}
-			{treeModels.length > 0 &&
-				treeBoundingBoxes.length > 0 &&
-				trees &&
+			{/* Trees - Minecraft-style pixel trees */}
+			{trees &&
 				trees.length > 0 &&
-				trees.map((tree) => {
-					const selectedModel = treeModels[tree.modelIndex];
-					if (!selectedModel) return null;
+				trees
+					.filter(
+						(tree) =>
+							shouldRenderObject(tree.position, tree.radius).shouldRender,
+					)
+					.map((tree) => {
+						// Check if this tree is being targeted
+						const isTargeted = targetedTreeId === tree.id;
+						const canCut = equippedWeapon === "axe" && isTargeted;
 
-					// Get the bounding box for this model variant
-					const boundingBox = treeBoundingBoxes[tree.modelIndex];
+						// Calculate health bar height based on tree scale
+						// PixelTrees are roughly 7 blocks tall (6 trunk + leaves)
+						const treeHeight = 7 * tree.scale;
+						const healthBarHeight = treeHeight + 1;
 
-					// Calculate y offset to place tree on ground (y=0)
-					const yOffset = -boundingBox.min.y * tree.scale;
+						return (
+							<group key={tree.id}>
+								<AnimatedPixelTree
+									position={[tree.x, 0, tree.z]}
+									rotation={[tree.rotation.x, tree.rotation.y, tree.rotation.z]}
+									scale={tree.scale}
+									variant={tree.modelIndex}
+									lastDamageTime={tree.lastDamageTime}
+									treeId={tree.id}
+								/>
 
-					// Calculate health bar height (position it at top of tree)
-					const treeHeight =
-						(boundingBox.max.y - boundingBox.min.y) * tree.scale;
-					const healthBarHeight = treeHeight + 1; // 1 unit above tree top
+								{/* Range indicator circle when tree is targeted with axe */}
+								{canCut && (
+									<>
+										{/* Green circle on ground showing tree is in cutting range */}
+										<mesh
+											position={[tree.x, 0.15, tree.z]}
+											rotation={[-Math.PI / 2, 0, 0]}
+										>
+											<ringGeometry args={[1.8, 2.2, 32]} />
+											<meshBasicMaterial
+												color="#00ff00"
+												transparent
+												opacity={0.6}
+												depthTest={false}
+											/>
+										</mesh>
+										{/* Pulsing fill circle */}
+										<mesh
+											position={[tree.x, 0.1, tree.z]}
+											rotation={[-Math.PI / 2, 0, 0]}
+										>
+											<circleGeometry args={[1.8, 32]} />
+											<meshBasicMaterial
+												color="#00ff00"
+												transparent
+												opacity={0.15}
+												depthTest={false}
+											/>
+										</mesh>
+									</>
+								)}
 
-					const clonedModel = selectedModel.clone();
-
-					// Add userData to make tree targetable
-					clonedModel.userData = { treeId: tree.id };
-					clonedModel.traverse((child) => {
-						child.userData = { treeId: tree.id };
-					});
-
-					// Check if this tree is being targeted
-					const isTargeted = targetedTreeId === tree.id;
-					const canCut = equippedWeapon === "axe" && isTargeted;
-
-					// Calculate distance from player to tree
-					const dx = tree.x - playerPos[0];
-					const dz = tree.z - playerPos[2];
-					const distance = Math.sqrt(dx * dx + dz * dz);
-
-					return (
-						<group key={tree.id}>
-							<AnimatedTree
-								model={clonedModel}
-								position={[tree.x, yOffset, tree.z]}
-								rotation={[tree.rotation.x, tree.rotation.y, tree.rotation.z]}
-								scale={tree.scale}
-								lastDamageTime={tree.lastDamageTime}
-							/>
-
-							{/* Range indicator circle when tree is targeted with axe */}
-							{canCut && (
-								<>
-									{/* Green circle on ground showing tree is in cutting range */}
-									<mesh
-										position={[tree.x, 0.15, tree.z]}
-										rotation={[-Math.PI / 2, 0, 0]}
-									>
-										<ringGeometry args={[1.8, 2.2, 32]} />
-										<meshBasicMaterial
-											color="#00ff00"
-											transparent
-											opacity={0.6}
-											depthTest={false}
-										/>
-									</mesh>
-									{/* Pulsing fill circle */}
-									<mesh
-										position={[tree.x, 0.1, tree.z]}
-										rotation={[-Math.PI / 2, 0, 0]}
-									>
-										<circleGeometry args={[1.8, 32]} />
-										<meshBasicMaterial
-											color="#00ff00"
-											transparent
-											opacity={0.15}
-											depthTest={false}
-										/>
-									</mesh>
-								</>
-							)}
-
-							{/* Health bar above tree */}
-							<MobHealthBar
-								health={tree.health}
-								maxHealth={tree.maxHealth}
-								position={[tree.x, healthBarHeight, tree.z]}
-								width={2.0}
-								height={0.3}
-							/>
-
-							{/* Debug: Distance display */}
-							<DistanceText
-								position={[tree.x, healthBarHeight + 0.8, tree.z]}
-								distance={distance}
-							/>
-						</group>
-					);
-				})}
+								{/* Health bar above tree */}
+								<MobHealthBar
+									health={tree.health}
+									maxHealth={tree.maxHealth}
+									position={[tree.x, healthBarHeight, tree.z]}
+									width={2.0}
+									height={0.3}
+								/>
+							</group>
+						);
+					})}
 		</group>
 	);
 }

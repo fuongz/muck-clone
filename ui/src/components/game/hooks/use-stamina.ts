@@ -127,7 +127,7 @@ export function useStamina({ stats, setStats }: UseStaminaProps) {
 			// 1. No action for 500ms (passive regen delay)
 			// 2. Player has been standing still for more than 1 second
 			if (timeSinceAction > 500 && timeSinceMovement > 1000) {
-				setStats((prev) => regenerateStamina(prev, 0.5));
+				setStats((prev) => regenerateStamina(prev, 0.2)); // Reduced from 0.5 for more realism
 			}
 		},
 		[stats.stamina, setStats],

@@ -1,8 +1,9 @@
 "use client";
 
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useLoader } from "@react-three/fiber";
 import { useRef } from "react";
 import type { Vector3 } from "three";
+import { FBXLoader } from "three-stdlib";
 
 interface HeartItemProps {
 	id: string;
@@ -11,6 +12,7 @@ interface HeartItemProps {
 
 export function HeartItem({ position }: HeartItemProps) {
 	const groupRef = useRef<THREE.Group>(null);
+	const fbx = useLoader(FBXLoader, "/assets/rpg/Heart.fbx");
 
 	// Make the heart bob up and down and rotate
 	useFrame((state) => {
@@ -22,46 +24,9 @@ export function HeartItem({ position }: HeartItemProps) {
 		groupRef.current.rotation.y = time * 2;
 	});
 
-	// Medical cross colors - bright lime
-	const darkGreen = "#33CC33"; // Lime green outline
-	const brightGreen = "#66FF66"; // Bright lime center
-	const lightGreen = "#CCFFCC"; // Very light lime highlight
-
 	return (
 		<group ref={groupRef} position={[position.x, position.y, position.z]}>
-			{/* Medical cross shape using cubes - pixel art style */}
-
-			{/* Vertical bar - outline */}
-			<mesh position={[0, 0, 0]} castShadow receiveShadow>
-				<boxGeometry args={[0.15, 0.5, 0.1]} />
-				<meshStandardMaterial color={darkGreen} />
-			</mesh>
-			{/* Vertical bar - center */}
-			<mesh position={[0, 0, 0]} castShadow receiveShadow>
-				<boxGeometry args={[0.1, 0.45, 0.08]} />
-				<meshStandardMaterial color={brightGreen} />
-			</mesh>
-			{/* Vertical bar - highlight */}
-			<mesh position={[0, 0.15, 0.04]} castShadow receiveShadow>
-				<boxGeometry args={[0.08, 0.1, 0.01]} />
-				<meshStandardMaterial color={lightGreen} />
-			</mesh>
-
-			{/* Horizontal bar - outline */}
-			<mesh position={[0, 0, 0]} castShadow receiveShadow>
-				<boxGeometry args={[0.5, 0.15, 0.1]} />
-				<meshStandardMaterial color={darkGreen} />
-			</mesh>
-			{/* Horizontal bar - center */}
-			<mesh position={[0, 0, 0]} castShadow receiveShadow>
-				<boxGeometry args={[0.45, 0.1, 0.08]} />
-				<meshStandardMaterial color={brightGreen} />
-			</mesh>
-			{/* Horizontal bar - highlight */}
-			<mesh position={[-0.15, 0, 0.04]} castShadow receiveShadow>
-				<boxGeometry args={[0.1, 0.08, 0.01]} />
-				<meshStandardMaterial color={lightGreen} />
-			</mesh>
+			<primitive object={fbx.clone()} scale={0.01} castShadow receiveShadow />
 		</group>
 	);
 }

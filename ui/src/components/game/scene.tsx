@@ -3,8 +3,14 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
 import { Euler, Quaternion, Vector2, Vector3 } from "three";
+import type { ENEMY_TYPES } from "./config/enemy-config";
 import { useGameContext } from "./context";
-import type { PlayerLevel } from "./hooks";
+import {
+	type PerformanceMetrics,
+	type PlayerLevel,
+	useFrustumCulling,
+	usePerformanceMetrics,
+} from "./hooks";
 import { damagePlayer, healPlayer, type PlayerStats } from "./states";
 import { DISTANCE_CAN_CUT_TREE } from "./states/common";
 import { WEAPONS } from "./states/weapon";
@@ -13,15 +19,17 @@ import {
 	DamageText,
 	type DamageTextData,
 	Dog,
-	type DogData,
 	FirstPersonHand,
 	GroundDecoration,
 	HeartItem,
 	type TreeData,
 	Villager,
-	type VillagerData,
 	WoodItem,
 } from "./textures";
+
+interface DevMode {
+	unlimitedStamina: boolean;
+}
 
 interface GameSceneProps {
 	playerPos: number[];
@@ -46,10 +54,13 @@ interface GameSceneProps {
 	playerLevel: PlayerLevel;
 	addXP: (amount: number) => void;
 	isPaused: boolean;
+	devMode: DevMode;
+	setDevMode: (devMode: DevMode | ((prev: DevMode) => DevMode)) => void;
+	onPerformanceMetricsUpdate?: (metrics: PerformanceMetrics) => void;
 }
 
 const GROUND_Y = 0;
-const MAP_SIZE = 100;
+const MAP_SIZE = 1000;
 
 export default function GameScene({
 	playerPos: _playerPos,
@@ -61,10 +72,29 @@ export default function GameScene({
 	playerLevel,
 	addXP,
 	isPaused,
+	devMode,
+	setDevMode,
+	onPerformanceMetricsUpdate,
 }: GameSceneProps) {
 	const { camera, raycaster, scene } = useThree();
 	const { isInventoryOpen, equippedWeapon, inventorySlots, setInventorySlots } =
 		useGameContext();
+
+	// Frustum culling hook - only render objects within 150 units of camera
+	const { shouldRenderObject } = useFrustumCulling({
+		maxDistance: 150, // Render distance
+		useFrustumCheck: true, // Enable true frustum culling
+	});
+
+	// Performance metrics hook
+	const performanceMetrics = usePerformanceMetrics();
+
+	// Update parent with performance metrics
+	useEffect(() => {
+		if (onPerformanceMetricsUpdate) {
+			onPerformanceMetricsUpdate(performanceMetrics);
+		}
+	}, [performanceMetrics, onPerformanceMetricsUpdate]);
 	const playerRef = useRef({
 		pos: new Vector3(0, 1.6, 0),
 		vel: new Vector3(0, 0, 0),
@@ -73,6 +103,7 @@ export default function GameScene({
 	const keysPressed = useRef<Record<string, boolean>>({});
 	const eulerRef = useRef({ x: 0, y: 0 });
 	const isGroundedRef = useRef(true);
+	const lastPlayerAttackTimeRef = useRef(0);
 	const [spawnedEnemies, setSpawnedEnemies] = useState<
 		Array<{
 			id: string;
@@ -81,7 +112,7 @@ export default function GameScene({
 			health: number;
 			maxHealth: number;
 			isFollowing: boolean;
-			type: "villager" | "dog";
+			type: ENEMY_TYPES;
 			lastAttackTime: number;
 		}>
 	>([]);
@@ -101,6 +132,27 @@ export default function GameScene({
 
 	useEffect(() => {
 		const handleKeyDown = (e: KeyboardEvent) => {
+			// Dev mode keys (work even when inventory is open or paused)
+			if (e.key.toLowerCase() === "h") {
+				setDevMode((prev) => {
+					const newUnlimitedStamina = !prev.unlimitedStamina;
+					console.log(
+						`[DEV MODE] Unlimited stamina ${newUnlimitedStamina ? "ENABLED" : "DISABLED"}`,
+					);
+					return {
+						...prev,
+						unlimitedStamina: newUnlimitedStamina,
+					};
+				});
+				return;
+			}
+
+			if (e.key.toLowerCase() === "l") {
+				addXP(100); // Add 100 XP (should level up)
+				console.log("[DEV MODE] Level up! +100 XP");
+				return;
+			}
+
 			// Ignore game inputs when inventory is open or game is paused
 			if (isInventoryOpen || isPaused) return;
 
@@ -118,10 +170,22 @@ export default function GameScene({
 				x = Math.max(-mapHalf, Math.min(mapHalf, x));
 				z = Math.max(-mapHalf, Math.min(mapHalf, z));
 
-				// Randomly choose between villager and dog
-				const mobType: "villager" | "dog" =
-					Math.random() < 0.5 ? "villager" : "dog";
-				const mobHealth = mobType === "villager" ? 100 : 50;
+				// Randomly choose from all enemy types
+				const enemyTypes: Array<ENEMY_TYPES> = ["villager", "dog"];
+				const mobType =
+					enemyTypes[Math.floor(Math.random() * enemyTypes.length)];
+
+				// Set health based on enemy type
+				const mobHealth = (() => {
+					switch (mobType) {
+						case "villager":
+							return 100;
+						case "dog":
+							return 50;
+						default:
+							return 100;
+					}
+				})();
 
 				setSpawnedEnemies((prev) => [
 					...prev,
@@ -179,15 +243,16 @@ export default function GameScene({
 				equippedWeapon,
 			);
 
-			// Check stamina first
-			const attackAction = stamina.useAttack;
-			const canAttack = attackAction();
+			// Attack cooldown system (independent of stamina)
+			const currentTime = Date.now();
+			const ATTACK_COOLDOWN = 600; // 600ms cooldown between attacks (slower for more realistic combat)
 
-			if (!canAttack) {
-				console.log("[ATTACK] Not enough stamina to attack");
-				// Not enough stamina to attack
+			if (currentTime - lastPlayerAttackTimeRef.current < ATTACK_COOLDOWN) {
+				console.log("[ATTACK] Attack on cooldown");
 				return;
 			}
+
+			lastPlayerAttackTimeRef.current = currentTime;
 
 			// Raycast from center of screen to detect enemy or tree
 			raycaster.setFromCamera(new Vector2(0, 0), camera);
@@ -404,55 +469,47 @@ export default function GameScene({
 		raycaster,
 		scene,
 		spawnedEnemies.length,
-		stamina,
 		playerLevel.bonusStats.damageBonus,
 		addXP,
 		isInventoryOpen,
 		equippedWeapon,
 		isPaused,
+		setDevMode,
 	]);
 
-	// Auto-spawn mobs every 5 seconds
+	// Auto-spawn trees every 10 seconds at random locations
 	useEffect(() => {
-		const spawnInterval = setInterval(() => {
-			setSpawnedEnemies((prev) => {
-				// Only spawn if below max
-				if (prev.length >= maxEnemies) {
-					return prev;
-				}
+		const treeSpawnInterval = setInterval(() => {
+			setTrees((prev) => {
+				// Generate random position on the map
+				const mapSize = 900;
+				const x = (Math.random() - 0.5) * mapSize;
+				const z = (Math.random() - 0.5) * mapSize;
 
-				const angle = Math.random() * Math.PI * 2;
-				const distance = 10 + Math.random() * 10;
-				let x = playerRef.current.pos.x + Math.cos(angle) * distance;
-				let z = playerRef.current.pos.z + Math.sin(angle) * distance;
+				// Create new tree with random properties
+				const modelIndex = Math.floor(Math.random() * 9); // Random variant from 0-8
+				const position = new Vector3(x, 0, z);
+				const rotation = new Euler(0, Math.random() * Math.PI * 2, 0);
+				const scale = 0.8 + Math.random() * 0.4; // 0.8 to 1.2
 
-				// Clamp to map bounds (with wall thickness)
-				const mapHalf = MAP_SIZE / 2 - 2;
-				x = Math.max(-mapHalf, Math.min(mapHalf, x));
-				z = Math.max(-mapHalf, Math.min(mapHalf, z));
+				const newTree: TreeData = {
+					id: `tree-${Date.now()}-${Math.random()}`,
+					x,
+					z,
+					radius: 2.5,
+					health: 50,
+					maxHealth: 50,
+					position,
+					scale,
+					rotation,
+					modelIndex,
+				};
 
-				// Randomly choose between villager and dog
-				const mobType: "villager" | "dog" =
-					Math.random() < 0.5 ? "villager" : "dog";
-				const mobHealth = mobType === "villager" ? 100 : 50;
-
-				return [
-					...prev,
-					{
-						id: `${Date.now()}-${Math.random()}`,
-						position: new Vector3(x, GROUND_Y, z),
-						rotation: 0,
-						health: mobHealth,
-						maxHealth: mobHealth,
-						isFollowing: false,
-						type: mobType,
-						lastAttackTime: 0,
-					},
-				];
+				return [...prev, newTree];
 			});
-		}, 5000); // Every 5 seconds
+		}, 10000); // Every 10 seconds
 
-		return () => clearInterval(spawnInterval);
+		return () => clearInterval(treeSpawnInterval);
 	}, []);
 
 	// Update stats once on mount
@@ -537,10 +594,14 @@ export default function GameScene({
 		const isTryingToSprint = sprint && (forward || backward || left || right);
 		let canActuallySprint = false;
 
-		// Consume stamina for sprinting if trying to sprint
+		// Consume stamina for sprinting if trying to sprint (unless unlimited stamina is enabled)
 		if (isTryingToSprint) {
-			const sprintAction = stamina.useSprint;
-			canActuallySprint = sprintAction();
+			if (devMode.unlimitedStamina) {
+				canActuallySprint = true; // Always allow sprint in dev mode
+			} else {
+				const sprintAction = stamina.useSprint;
+				canActuallySprint = sprintAction();
+			}
 		}
 
 		const MOVE_SPEED = canActuallySprint
@@ -578,15 +639,24 @@ export default function GameScene({
 					currentTime - enemy.lastAttackTime >= ATTACK_COOLDOWN
 				) {
 					// Deal damage based on mob type
-					const damage = enemy.type === "villager" ? 10 : 5;
+					const damage = (() => {
+						switch (enemy.type) {
+							case "villager":
+								return 10;
+							case "dog":
+								return 5;
+							default:
+								return 10;
+						}
+					})();
 					setStats((prevStats: PlayerStats) => damagePlayer(prevStats, damage));
 
 					// Apply knockback to player
 					const knockbackDirection = new Vector3()
 						.subVectors(playerRef.current.pos, enemy.position)
 						.normalize();
-					knockbackDirection.y = 0; // Only horizontal knockback
-					const knockbackStrength = 0.4; // Knockback force
+					knockbackDirection.y = 0;
+					const knockbackStrength = 0.4;
 					playerRef.current.knockbackVel.set(
 						knockbackDirection.x * knockbackStrength,
 						0,
@@ -790,10 +860,15 @@ export default function GameScene({
 			playerRef.current.vel.y = 0;
 			isGroundedRef.current = true;
 
-			// Jump with stamina check
+			// Jump with stamina check (unless unlimited stamina is enabled)
 			if (jump) {
-				const jumpAction = stamina.useJump;
-				const canJump = jumpAction();
+				let canJump = false;
+				if (devMode.unlimitedStamina) {
+					canJump = true; // Always allow jump in dev mode
+				} else {
+					const jumpAction = stamina.useJump;
+					canJump = jumpAction();
+				}
 				if (canJump) {
 					playerRef.current.vel.y = JUMP_FORCE;
 					isGroundedRef.current = false;
@@ -885,55 +960,61 @@ export default function GameScene({
 				onTreesUpdate={setTrees}
 				targetedTreeId={targetedTreeId}
 				equippedWeapon={equippedWeapon}
-				playerPos={_playerPos}
 			/>
 
 			{/* First-person hand and sword */}
-			<FirstPersonHand canAttack={stamina.canAttack} />
+			<FirstPersonHand />
 
-			{/* Spawned mobs (villagers and dogs) - Minecraft-style mobs! */}
-			{spawnedEnemies.map((enemy) => {
-				if (enemy.type === "villager") {
-					const villagerData: VillagerData = {
+			{/* Spawned mobs - All enemy types! */}
+			{spawnedEnemies
+				.filter((enemy) => shouldRenderObject(enemy.position, 2).shouldRender)
+				.map((enemy) => {
+					const baseData = {
 						id: enemy.id,
 						position: enemy.position,
 						health: enemy.health,
 						maxHealth: enemy.maxHealth,
 						speed: 0.03,
 					};
-					return <Villager key={enemy.id} data={villagerData} />;
-				} else {
-					const dogData: DogData = {
-						id: enemy.id,
-						position: enemy.position,
-						health: enemy.health,
-						maxHealth: enemy.maxHealth,
-						speed: 0.03,
-					};
-					return <Dog key={enemy.id} data={dogData} />;
-				}
-			})}
+					switch (enemy.type) {
+						case "villager":
+							return <Villager key={enemy.id} data={baseData} />;
+						case "dog":
+							return <Dog key={enemy.id} data={baseData} />;
+						default:
+							return null;
+					}
+				})}
 
 			{/* Floating damage text */}
-			{damageTexts.map((damageText) => (
-				<DamageText
-					key={damageText.id}
-					data={damageText}
-					onComplete={(id) => {
-						setDamageTexts((prev) => prev.filter((dt) => dt.id !== id));
-					}}
-				/>
-			))}
+			{damageTexts
+				.filter(
+					(damageText) =>
+						shouldRenderObject(damageText.position, 1).shouldRender,
+				)
+				.map((damageText) => (
+					<DamageText
+						key={damageText.id}
+						data={damageText}
+						onComplete={(id) => {
+							setDamageTexts((prev) => prev.filter((dt) => dt.id !== id));
+						}}
+					/>
+				))}
 
 			{/* Dropped wood items */}
-			{droppedWoods.map((wood) => (
-				<WoodItem key={wood.id} id={wood.id} position={wood.position} />
-			))}
+			{droppedWoods
+				.filter((wood) => shouldRenderObject(wood.position, 0.5).shouldRender)
+				.map((wood) => (
+					<WoodItem key={wood.id} id={wood.id} position={wood.position} />
+				))}
 
 			{/* Dropped heart items */}
-			{droppedHearts.map((heart) => (
-				<HeartItem key={heart.id} id={heart.id} position={heart.position} />
-			))}
+			{droppedHearts
+				.filter((heart) => shouldRenderObject(heart.position, 0.5).shouldRender)
+				.map((heart) => (
+					<HeartItem key={heart.id} id={heart.id} position={heart.position} />
+				))}
 		</>
 	);
 }
