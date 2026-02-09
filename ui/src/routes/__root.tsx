@@ -17,6 +17,16 @@ export const Route = createRootRoute({
 			},
 		],
 		links: [
+			// Preconnect to Google Fonts for better performance and security
+			{
+				rel: "preconnect",
+				href: "https://fonts.googleapis.com",
+			},
+			{
+				rel: "preconnect",
+				href: "https://fonts.gstatic.com",
+				crossOrigin: "anonymous",
+			},
 			{
 				rel: "stylesheet",
 				href: appCss,

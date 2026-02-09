@@ -32,7 +32,7 @@ export default function Game() {
 	const [isPaused, setIsPaused] = useState(true); // Start paused until user clicks to play
 
 	// Get inventory state from context
-	const { isInventoryOpen } = useGameContext();
+	const { isInventoryOpen, startNewGame } = useGameContext();
 
 	// Initialize stamina system
 	const stamina = useStamina({ stats, setStats });
@@ -70,11 +70,23 @@ export default function Game() {
 
 	// Restart game function
 	const handleRestart = () => {
+		// Reset all game state without page reload
 		setStats(initialPlayerStats);
 		setPlayerPos([0, 1.6, 0]);
+		setPlayerStats({
+			moveSpeed: 5.0,
+			attackSpeed: 2.0,
+			jumpHeight: 2.5,
+		});
 		setIsGameOver(false);
-		// Reload the page to reset all game state
-		window.location.reload();
+		setIsPaused(true);
+
+		// Reset inventory and equipment using context
+		startNewGame();
+
+		// Force Canvas to re-render by toggling game started
+		setGameStarted(false);
+		setTimeout(() => setGameStarted(true), 0);
 	};
 
 	// Quit to menu function

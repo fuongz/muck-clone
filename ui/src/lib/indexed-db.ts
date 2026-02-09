@@ -2,6 +2,8 @@
  * IndexedDB utility for persisting game state
  */
 
+import { sanitizeGameState, validateGameState } from "./game-state-validator";
+
 const DB_NAME = "muck-game-db";
 const DB_VERSION = 1;
 const STORE_NAME = "game-state";
@@ -100,7 +102,7 @@ export async function saveGameState(state: Partial<GameState>): Promise<void> {
 }
 
 /**
- * Load game state from IndexedDB
+ * Load game state from IndexedDB with validation
  */
 export async function getGameState(): Promise<GameState | null> {
 	try {
@@ -113,8 +115,19 @@ export async function getGameState(): Promise<GameState | null> {
 			request.onsuccess = () => {
 				const state = request.result as GameState | undefined;
 				if (state) {
-					console.log("Game state loaded from IndexedDB", state);
-					resolve(state);
+					// Validate the loaded state to prevent malicious data
+					if (!validateGameState(state)) {
+						console.error(
+							"Invalid game state detected in IndexedDB. Rejecting load.",
+						);
+						resolve(null);
+						return;
+					}
+
+					// Sanitize the state to ensure all values are within safe bounds
+					const sanitizedState = sanitizeGameState(state);
+					console.log("Game state loaded and validated from IndexedDB");
+					resolve(sanitizedState);
 				} else {
 					resolve(null);
 				}
